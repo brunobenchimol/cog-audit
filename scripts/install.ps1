@@ -2,7 +2,9 @@
 .SYNOPSIS
   Thin GitHub Release bootstrapper for cog-audit on Windows.
   Verifies SHA256SUMS.txt before executing the downloaded binary, then delegates
-  placement and inner .gitignore creation to `cog-audit install`.
+  placement and inner .gitignore handling to `cog-audit install` while
+  preserving any existing inner .gitignore unless -TrackSkill or -NoGitignore
+  is explicitly passed.
 #>
 [CmdletBinding()]
 param(
@@ -86,6 +88,39 @@ try {
   }
   Write-Host "SHA-256 verified ($actualHash)."
 
+  $targetDirs = @()
+  $ides = if ($Ide -eq "all") { @("antigravity", "claude") } else { @($Ide) }
+  if ($Scope -eq "global") {
+    $homeDir = [Environment]::GetFolderPath("UserProfile")
+    foreach ($i in $ides) {
+      $targetDirs += if ($i -eq "antigravity") {
+        Join-Path $homeDir ".gemini\antigravity\skills\cog-audit"
+      } else {
+        Join-Path $homeDir ".claude\skills\cog-audit"
+      }
+    }
+  } else {
+    $repoBase = if ([string]::IsNullOrWhiteSpace($Repo)) { (Get-Location).Path } else { $Repo }
+    foreach ($i in $ides) {
+      $targetDirs += if ($i -eq "antigravity") {
+        Join-Path $repoBase ".agents\skills\cog-audit"
+      } else {
+        Join-Path $repoBase ".claude\skills\cog-audit"
+      }
+    }
+  }
+
+  # Snapshot existing inner .gitignore files unless caller explicitly overrides them.
+  $giBackups = @{}
+  if (-not $TrackSkill -and -not $NoGitignore) {
+    foreach ($dir in $targetDirs) {
+      $giPath = Join-Path $dir ".gitignore"
+      if (Test-Path -LiteralPath $giPath -PathType Leaf) {
+        $giBackups[$giPath] = [System.IO.File]::ReadAllBytes($giPath)
+      }
+    }
+  }
+
   $installArgs = @("install", "--scope", $Scope, "--ide", $Ide)
   if (-not [string]::IsNullOrWhiteSpace($Repo)) {
     $installArgs += @("--repo", $Repo)
@@ -100,6 +135,19 @@ try {
   & $binPath @installArgs
   if ($LASTEXITCODE -ne 0) {
     throw "cog-audit install failed with exit code $LASTEXITCODE."
+  }
+
+  # Restore preserved inner .gitignore if an older binary overwrote it.
+  foreach ($giPath in $giBackups.Keys) {
+    $origBytes = $giBackups[$giPath]
+    $currentBytes = if (Test-Path -LiteralPath $giPath -PathType Leaf) {
+      [System.IO.File]::ReadAllBytes($giPath)
+    } else {
+      $null
+    }
+    if ($null -eq $currentBytes -or ([Convert]::ToBase64String($currentBytes) -ne [Convert]::ToBase64String($origBytes))) {
+      [System.IO.File]::WriteAllBytes($giPath, $origBytes)
+    }
   }
 } finally {
   if (Test-Path $tempDir) {

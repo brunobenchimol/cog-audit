@@ -288,7 +288,12 @@ export function runInstall(args: string[]): number {
       console.log(`Install complete (v${result.version}, mode: ${result.mode}, scope: ${result.scope}, gitignore: ${result.gitignore_mode}):`);
       for (const entry of result.installed_dirs) {
         const binInfo = entry.binary_path ? ` | bin: ${entry.binary_path}` : "";
-        const giInfo = entry.gitignore_path ? ` | .gitignore: ${result.gitignore_mode}` : " | .gitignore: skipped";
+        const giInfo =
+          entry.gitignore_status === "preserved"
+            ? " | .gitignore: preserved"
+            : entry.gitignore_path
+              ? ` | .gitignore: ${result.gitignore_mode}`
+              : " | .gitignore: skipped";
         console.log(`  [${entry.ide}] ${entry.path}${binInfo}${giInfo}`);
       }
       if (result.note) console.log(`Note: ${result.note}`);

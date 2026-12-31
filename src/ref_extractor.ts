@@ -44,12 +44,14 @@ export interface DeterministicFinding {
 export interface RefExtractorInput {
   sourceNodeId: string;
   sourcePath: string;
+  sourceReadOnly?: boolean;
   content: string;
   repoRoot: string;
   skeletonNodesByPath: ReadonlyMap<string, string>;
   headingSlugsByPath: ReadonlyMap<string, ReadonlySet<string>>;
   topLevelDirs: ReadonlySet<string>;
   excludePatterns?: readonly string[];
+  isExcludedPath?: (relPath: string, isDir?: boolean) => boolean;
 }
 
 export interface RefExtractorOutput {
@@ -59,6 +61,8 @@ export interface RefExtractorOutput {
 
 const EXTERNAL_SCHEME_RE = /^(?:https?|mailto):/i;
 const PLACEHOLDER_RE = /<|>|\{|\}|\$|\.\.\./;
+const RANGE_PLACEHOLDER_RE = /[A-Za-z0-9]\.\.[A-Za-z0-9]/;
+const LINE_COL_SUFFIX_RE = /:(?:L\d+(?:-L?\d+)?|\d+(?::\d+)?)$/;
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/;
 const MARKDOWN_LINK_RE = /(?<!\!)\[[^\]]*\]\(([^)\n]+)\)/g;
@@ -158,6 +162,10 @@ function parseLinkTarget(rawInside: string): string {
   return /^(\S+)\s+["'(]/.exec(trimmed)?.[1] ?? trimmed;
 }
 
+function stripLineColSuffix(raw: string): string {
+  return raw.replace(LINE_COL_SUFFIX_RE, "");
+}
+
 function safeNorm(raw: string): string | null {
   const norm = path.posix.normalize(raw);
   if (norm === "." || norm === ".." || norm.startsWith("../")) return null;
@@ -218,7 +226,14 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
   const maskedLines = maskFencedCodeBlocks(lfContent);
   const localSlugs = input.headingSlugsByPath.get(input.sourcePath) ?? extractHeadingSlugs(lfContent);
   const excludeRegexes = (input.excludePatterns ?? []).map(compileScopeGlob);
-  const isExcluded = (rel: string): boolean => excludeRegexes.some((re) => re.test(rel));
+  const isExcluded = (rel: string): boolean =>
+    excludeRegexes.some((re) => re.test(rel)) ||
+    (input.isExcludedPath ? input.isExcludedPath(rel, false) : false);
+  const refSeverity = (defaultSeverity: Severity): Severity =>
+    input.sourceReadOnly ? "low" : defaultSeverity;
+  const roNote = input.sourceReadOnly
+    ? " (read-only synced spec; likely upstream reference)"
+    : "";
 
   const edges: StructuralEdge[] = [];
   const edgeKeys = new Set<string>();
@@ -310,8 +325,9 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
       }
 
       const hashIdx = target.indexOf("#");
-      const rawPath = hashIdx >= 0 ? target.slice(0, hashIdx) : target;
+      const rawPathWithSuffix = hashIdx >= 0 ? target.slice(0, hashIdx) : target;
       const frag = hashIdx >= 0 ? target.slice(hashIdx + 1) : "";
+      const rawPath = stripLineColSuffix(rawPathWithSuffix);
       if (!rawPath) continue;
 
       const [relCand, rootCand] = resolveCandidatePaths(rawPath, input.sourcePath);
@@ -324,15 +340,18 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
         if (frag) checkAnchor(resolvedPath, frag, input.headingSlugsByPath.get(resolvedPath), lineNum, rawMatch);
         continue;
       }
+      if (RANGE_PLACEHOLDER_RE.test(rawPath)) continue;
       if (candidates.some((c) => existsOnDiskInsideRepo(c, canonicalRoot))) continue;
 
       const displayTarget = relCand ?? rootCand ?? rawPath;
       emitFinding(
-        "broken_link", "high", displayTarget,
+        "broken_link", refSeverity("high"), displayTarget,
         `Broken Markdown link in ${input.sourcePath}`,
-        `Link target '${displayTarget}' does not exist on disk.`,
+        `Link target '${displayTarget}' does not exist on disk.${roNote}`,
         lineNum, rawMatch,
-        `Update or remove the broken link target '${displayTarget}' in ${input.sourcePath}.`,
+        input.sourceReadOnly
+          ? `Do not edit read-only file '${input.sourcePath}' directly; verify whether '${displayTarget}' is an upstream reference or update the upstream source.`
+          : `Update or remove the broken link target '${displayTarget}' in ${input.sourcePath}.`,
       );
     }
 
@@ -341,7 +360,7 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
       if (linkMatches.some((lr) => start >= lr.start && end <= lr.end)) continue;
       const trimmed = token.trim();
       if (!trimmed || /[\s=;|]/.test(trimmed)) continue;
-      if (EXTERNAL_SCHEME_RE.test(trimmed) || PLACEHOLDER_RE.test(trimmed)) continue;
+      if (EXTERNAL_SCHEME_RE.test(trimmed) || PLACEHOLDER_RE.test(trimmed) || RANGE_PLACEHOLDER_RE.test(trimmed)) continue;
       const cleaned = trimmed.replace(/^(?:\.\/)+/, "");
       if (!cleaned || cleaned.startsWith("/")) continue;
       const quote = rawLine.slice(start, end) || `\`${trimmed}\``;
@@ -356,17 +375,19 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
         }
         if (matched === 0 && input.topLevelDirs.has(firstSeg) && !isExcluded(cleaned) && !hasDiskGlobMatch(globRegex, firstSeg, canonicalRoot)) {
           emitFinding(
-            "empty_glob", "medium", cleaned,
+            "empty_glob", refSeverity("medium"), cleaned,
             `Empty glob reference '${cleaned}' in ${input.sourcePath}`,
-            `Backtick glob '${cleaned}' matches zero files on disk.`,
+            `Backtick glob '${cleaned}' matches zero files on disk.${roNote}`,
             lineNum, quote,
-            `Update or remove the glob pattern '${cleaned}' in ${input.sourcePath}.`,
+            input.sourceReadOnly
+              ? `Do not edit read-only file '${input.sourcePath}' directly; verify whether '${cleaned}' is an upstream reference or update the upstream source.`
+              : `Update or remove the glob pattern '${cleaned}' in ${input.sourcePath}.`,
           );
         }
         continue;
       }
 
-      const pathOnly = cleaned.split("#")[0] ?? "";
+      const pathOnly = stripLineColSuffix(cleaned.split("#")[0] ?? "");
       if (!pathOnly) continue;
       const [relCand, rootCand] = resolveCandidatePaths(pathOnly, input.sourcePath);
       const candidates = [rootCand, relCand].filter((c): c is string => Boolean(c));
@@ -384,11 +405,13 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
       if (existsOnDiskInsideRepo(normalizedRef, canonicalRoot)) continue;
 
       emitFinding(
-        "broken_ref", "medium", normalizedRef,
+        "broken_ref", refSeverity("medium"), normalizedRef,
         `Broken inline reference '${normalizedRef}' in ${input.sourcePath}`,
-        `Inline path reference '${normalizedRef}' does not exist on disk.`,
+        `Inline path reference '${normalizedRef}' does not exist on disk.${roNote}`,
         lineNum, quote,
-        `Verify or update the path reference '${normalizedRef}' in ${input.sourcePath}.`,
+        input.sourceReadOnly
+          ? `Do not edit read-only file '${input.sourcePath}' directly; verify whether '${normalizedRef}' is an upstream reference or update the upstream source.`
+          : `Verify or update the path reference '${normalizedRef}' in ${input.sourcePath}.`,
       );
     }
   }

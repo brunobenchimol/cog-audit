@@ -9,7 +9,7 @@ import {
   validateProfile,
 } from "./schema_profile.ts";
 
-export const COG_AUDIT_VERSION = "0.1.0";
+export const COG_AUDIT_VERSION = "0.1.1";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
 

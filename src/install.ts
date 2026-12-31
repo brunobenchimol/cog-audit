@@ -14,6 +14,8 @@ import { getEmbeddedAsset, isCompiledBinary } from "./embedded_assets.ts";
 export type InstallScope = "repo" | "global";
 export type InstallIde = "antigravity" | "claude" | "all";
 export type GitignoreMode = "ignore_all" | "track_skill" | "none";
+export type GitignoreStatus = "written" | "preserved" | "skipped";
+export type BinaryLinkMode = "copied" | "hardlinked" | "unchanged";
 
 export interface InstallOptions {
   scope?: InstallScope;
@@ -27,7 +29,9 @@ export interface InstalledDirEntry {
   ide: "antigravity" | "claude";
   path: string;
   binary_path: string | null;
+  binary_link_mode?: BinaryLinkMode;
   gitignore_path: string | null;
+  gitignore_status: GitignoreStatus;
 }
 
 export interface InstallResult {
@@ -133,7 +137,16 @@ function isSameFile(a: string, b: string): boolean {
   }
 }
 
-function copyExecutableAtomically(sourceBin: string, targetDir: string): string {
+/**
+ * Installs `sourceBin` into `<targetDir>/bin/cog-audit(.exe)` atomically.
+ * When `hardlinkSource` is provided (e.g., second destination for `--ide all`),
+ * attempts a same-filesystem hardlink first and falls back to byte copy.
+ */
+export function installExecutableAtomically(
+  sourceBin: string,
+  targetDir: string,
+  hardlinkSource?: string,
+): { path: string; linkMode: BinaryLinkMode } {
   const binName = process.platform === "win32" ? "cog-audit.exe" : "cog-audit";
   const binDir = path.join(targetDir, "bin");
   fs.mkdirSync(binDir, { recursive: true });
@@ -141,14 +154,37 @@ function copyExecutableAtomically(sourceBin: string, targetDir: string): string 
 
   // Skip self-overwrite when invoked directly from the destination skill dir.
   if (fs.existsSync(destPath) && isSameFile(sourceBin, destPath)) {
-    return destPath;
+    return { path: destPath, linkMode: "unchanged" };
+  }
+  if (hardlinkSource && fs.existsSync(destPath) && isSameFile(hardlinkSource, destPath)) {
+    return { path: destPath, linkMode: "unchanged" };
   }
 
   const tempPath = path.join(binDir, `.${binName}.${process.pid}.${Date.now()}.tmp`);
+  let linkMode: BinaryLinkMode = "copied";
   try {
-    fs.copyFileSync(sourceBin, tempPath);
-    if (process.platform !== "win32") {
-      fs.chmodSync(tempPath, 0o755);
+    if (hardlinkSource && fs.existsSync(hardlinkSource)) {
+      try {
+        fs.linkSync(hardlinkSource, tempPath);
+        linkMode = "hardlinked";
+      } catch {
+        // Fall back to byte copy on cross-device (EXDEV), EPERM, or unsupported FS.
+        try {
+          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+        } catch {
+          // Best-effort cleanup before fallback copy.
+        }
+        fs.copyFileSync(sourceBin, tempPath);
+        if (process.platform !== "win32") {
+          fs.chmodSync(tempPath, 0o755);
+        }
+        linkMode = "copied";
+      }
+    } else {
+      fs.copyFileSync(sourceBin, tempPath);
+      if (process.platform !== "win32") {
+        fs.chmodSync(tempPath, 0o755);
+      }
     }
     fs.renameSync(tempPath, destPath);
   } catch (err) {
@@ -160,7 +196,7 @@ function copyExecutableAtomically(sourceBin: string, targetDir: string): string 
     const detail = err instanceof Error ? err.message : "Copy failed.";
     throw new Error(`Failed to install binary into '${destPath}': ${detail}`);
   }
-  return destPath;
+  return { path: destPath, linkMode };
 }
 
 /**
@@ -181,31 +217,53 @@ export function installSkill(options: InstallOptions = {}): InstallResult {
   const compiled = isCompiledBinary();
 
   const installedDirs: InstalledDirEntry[] = [];
+  let firstInstalledBin: string | undefined;
   for (const target of targets) {
     fs.mkdirSync(target.dir, { recursive: true });
     fs.writeFileSync(path.join(target.dir, "SKILL.md"), skillMarkdown, "utf8");
     fs.writeFileSync(path.join(target.dir, "VERSION"), `${version}\n`, "utf8");
 
     let binaryPath: string | null = null;
+    let binaryLinkMode: BinaryLinkMode | undefined;
     if (compiled) {
-      binaryPath = copyExecutableAtomically(process.execPath, target.dir);
+      const binRes = installExecutableAtomically(
+        process.execPath,
+        target.dir,
+        firstInstalledBin,
+      );
+      binaryPath = binRes.path;
+      binaryLinkMode = binRes.linkMode;
+      if (!firstInstalledBin) {
+        firstInstalledBin = binRes.path;
+      }
     }
 
     let gitignorePath: string | null = null;
+    let gitignoreStatus: GitignoreStatus = "skipped";
     if (gitignoreMode !== "none") {
-      gitignorePath = path.join(target.dir, ".gitignore");
-      const content =
-        gitignoreMode === "track_skill"
-          ? TRACK_SKILL_GITIGNORE_CONTENT
-          : DEFAULT_GITIGNORE_CONTENT;
-      fs.writeFileSync(gitignorePath, content, "utf8");
+      const candidatePath = path.join(target.dir, ".gitignore");
+      if (gitignoreMode === "ignore_all" && fs.existsSync(candidatePath)) {
+        // Preserve existing inner .gitignore on reinstall/upgrade unless overridden.
+        gitignorePath = candidatePath;
+        gitignoreStatus = "preserved";
+      } else {
+        gitignorePath = candidatePath;
+        const content =
+          gitignoreMode === "track_skill"
+            ? TRACK_SKILL_GITIGNORE_CONTENT
+            : DEFAULT_GITIGNORE_CONTENT;
+        fs.writeFileSync(gitignorePath, content, "utf8");
+        gitignoreStatus = "written";
+      }
     }
 
     installedDirs.push({
       ide: target.ide,
       path: target.dir,
       binary_path: binaryPath,
+      ...(binaryLinkMode ? { binary_link_mode: binaryLinkMode } : {}),
       gitignore_path: gitignorePath,
+      gitignore_status: gitignoreStatus,
     });
   }
 

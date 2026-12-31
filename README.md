@@ -21,20 +21,23 @@ Machine-readable discovery for AI agents: **[`llms.txt`](llms.txt)** (`<= 2 KB`)
 | `darwin-arm64` | `cog-audit-darwin-arm64` | `cog-audit-skill-darwin-arm64.tar.gz` |
 | `darwin-x64` | `cog-audit-darwin-x64` | `cog-audit-skill-darwin-x64.tar.gz` |
 
-2. **Confirm with the user, verify `SHA256SUMS.txt`, and run the offline installer** (never modifies `<target-repo>/.gitignore` or `.git/info/exclude` — writes an inner `.gitignore` of `*` by default, or `bin/` with `--track-skill`):
+2. **Do NOT run `git clone` for install or upgrade.** Fetch raw [`https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt`](https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt) and release assets directly. Install **only for your active IDE by default** (`--ide antigravity` → `.agents/skills/cog-audit`, `--ide claude` → `.claude/skills/cog-audit`); pass `--ide all` only if explicitly requested.
+
+3. **Confirm with the user, verify `SHA256SUMS.txt`, and run the offline installer** (never modifies `<target-repo>/.gitignore` or `.git/info/exclude`; fresh install writes inner `.gitignore` = `*`, and reinstall/upgrade preserves any existing inner `.gitignore` unless `--track-skill` or `--no-gitignore` is explicitly passed):
 
 ```powershell
-# Windows (PowerShell)
+# Windows (PowerShell) — replace antigravity with claude (or all if requested)
 Invoke-WebRequest -UseBasicParsing https://github.com/brunobenchimol/cog-audit/releases/latest/download/install.ps1 -OutFile $env:TEMP\install.ps1
-& $env:TEMP\install.ps1 -Scope repo -Ide all
+& $env:TEMP\install.ps1 -Scope repo -Ide antigravity
 ```
 
 ```bash
-# Linux / macOS / WSL
+# Linux / macOS / WSL — replace antigravity with claude (or all if requested)
 curl -fsSL https://github.com/brunobenchimol/cog-audit/releases/latest/download/install.sh -o /tmp/cog-audit-install.sh
-bash /tmp/cog-audit-install.sh --scope repo --ide all
+bash /tmp/cog-audit-install.sh --scope repo --ide antigravity
 ```
 
+> **Upgrade:** Fetch raw `llms.txt` (no `git clone`), compare `<skill_dir>/VERSION` against the latest release, confirm with the user, verify `SHA256SUMS.txt`, and rerun the bootstrapper or atomically replace `SKILL.md` + `VERSION` + `bin/`—existing inner `.gitignore` files are preserved untouched unless `--track-skill` / `--no-gitignore` is explicitly specified.
 > Pass `--track-skill` / `-TrackSkill` to track `SKILL.md` + `VERSION` + `.gitignore` (`bin/`) for team repos (Thin Skill + Auto-Bootstrap mode), or `--scope global` / `-Scope global` for user-wide install.
 
 ---

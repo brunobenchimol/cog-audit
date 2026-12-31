@@ -141,12 +141,24 @@ describe("collector", () => {
     expect(byPath.get("docs/warn.md")?.budget?.status).toBe("warning");
     expect(byPath.get("docs/exempt.md")?.budget?.exempt).toBe(true);
 
-    // Deterministic findings: budget_exceeded, orphan_node, dependency_cycle, forbidden_pattern.
+    // Deterministic findings: budget_exceeded, orphan_node, forbidden_pattern (no dependency_cycle in v0.1.1).
     const cats = skeleton.deterministic_findings.map((f) => f.category);
     expect(cats).toContain("budget_exceeded");
-    expect(cats).toContain("dependency_cycle");
+    expect(cats).not.toContain("dependency_cycle");
     expect(cats).toContain("orphan_node");
     expect(cats).toContain("forbidden_pattern");
+
+    // Bidirectional structural edges remain intact for Topology, Blast Radius, and orphan BFS.
+    expect(
+      skeleton.structural_edges.some(
+        (e) => e.source === "persona:core_alpha" && e.target === "persona:core_beta",
+      ),
+    ).toBe(true);
+    expect(
+      skeleton.structural_edges.some(
+        (e) => e.source === "persona:core_beta" && e.target === "persona:core_alpha",
+      ),
+    ).toBe(true);
 
     const orphanNodes = skeleton.deterministic_findings
       .filter((f) => f.category === "orphan_node")
@@ -160,13 +172,47 @@ describe("collector", () => {
     expect(forbidden[0]?.evidence[0]?.path).toBe("docs/orphan.md");
     expect(forbidden[0]?.evidence[0]?.line_start).toBe(2);
 
-    const cycle = skeleton.deterministic_findings.find((f) => f.category === "dependency_cycle");
-    expect(cycle?.node_ids).toEqual(["persona:core_alpha", "persona:core_beta"]);
-
     // Packed chunk preserves line prefixes and stays under ceiling.
     const firstChunk = fs.readFileSync(chunkPaths[0]!, "utf8");
     expect(firstChunk).toContain("0001 | # Root");
     expect(Buffer.byteLength(firstChunk, "utf8")).toBeLessThanOrEqual(46080);
+  });
+
+  it("ignores .gitignore'd runtime paths during ref extraction and downgrades read_only broken refs", () => {
+    const profile: ProfileConfig = {
+      schema_version: 1,
+      profile_name: "IgnoreAndReadOnly",
+      anchors: ["AGENTS.md"],
+      include: ["AGENTS.md", "specs/*.md"],
+      read_only: ["specs/upstream.md"],
+    };
+    const { repoRoot, outDir, profilePath } = createFixture(
+      {
+        ".gitignore": "runtime/\n",
+        "runtime/state.json": "{}\n",
+        "AGENTS.md": "# Root\nSee `runtime/missing.json`, `runtime/*.log`, and [Spec](specs/upstream.md).\n",
+        "specs/upstream.md": "# Upstream\nBroken [ref](missing/upstream_doc.md) and `specs/gone.md`.\n",
+      },
+      profile,
+    );
+
+    const { skeleton } = collectRepository({ repoRoot, profilePath, outDir });
+    const cats = skeleton.deterministic_findings.map((f) => f.category);
+    expect(cats).not.toContain("empty_glob");
+
+    const brokenOnIgnored = skeleton.deterministic_findings.filter((f) =>
+      f.summary.includes("runtime/"),
+    );
+    expect(brokenOnIgnored).toEqual([]);
+
+    const specFindings = skeleton.deterministic_findings.filter(
+      (f) => f.evidence[0]?.path === "specs/upstream.md",
+    );
+    expect(specFindings.length).toBe(2);
+    for (const f of specFindings) {
+      expect(f.severity).toBe("low");
+      expect(f.summary).toContain("(read-only synced spec; likely upstream reference)");
+    }
   });
 
   it("handles CRLF files on disk using exact raw sha256 and normalized LF/CRLF counts", () => {

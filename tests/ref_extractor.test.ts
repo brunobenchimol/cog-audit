@@ -205,4 +205,82 @@ describe("ref_extractor", () => {
     expect(topLevelDirs.has("docs")).toBe(true);
     expect(topLevelDirs.has("escape")).toBe(false);
   });
+
+  it("strips line/col suffixes, ignores range placeholders, respects isExcludedPath, and downgrades read_only sources", () => {
+    const root = createTempRepo({
+      "specs/synced.md": "# Synced Spec\n",
+      "docs/guide.md": "# Guide\n",
+      "src/app.ts": "export const x = 1;\n",
+      "docs/adr/ADR-001.md": "# ADR 001\n",
+    });
+
+    const content = [
+      "1. Backtick line range: `docs/guide.md:L26-L27`",
+      "2. Backtick line+col: `src/app.ts:12:4`",
+      "3. Link with line suffix: [Guide](docs/guide.md:L10-L20)",
+      "4. Range placeholder: `docs/adr/ADR-01..17` and `step01..05`",
+      "5. Relative traversal still works: [Guide](../docs/guide.md)",
+      "6. Ignored runtime path: `docs/runtime_ignored.md` and `docs/runtime/*.tmp`",
+      "7. Genuine missing link: [Upstream](upstream/missing.md)",
+      "8. Genuine missing ref: `docs/truly_missing.md`",
+      "9. Genuine empty glob: `docs/*.nope`",
+      "10. Link with range placeholder: [ADRs](docs/adr/ADR-01..17.md)",
+    ].join("\n");
+
+    const skeletonNodesByPath = new Map<string, string>([
+      ["specs/synced.md", "spec:specs_synced"],
+      ["docs/guide.md", "doc:docs_guide"],
+      ["src/app.ts", "tool_dep:src_app"],
+    ]);
+    const headingSlugsByPath = new Map<string, Set<string>>([
+      ["specs/synced.md", extractHeadingSlugs("# Synced Spec\n")],
+      ["docs/guide.md", extractHeadingSlugs("# Guide\n")],
+    ]);
+    const topLevelDirs = collectTopLevelDirs(root);
+
+    const { edges, findings } = extractReferences({
+      sourceNodeId: "spec:specs_synced",
+      sourcePath: "specs/synced.md",
+      sourceReadOnly: true,
+      content,
+      repoRoot: root,
+      skeletonNodesByPath,
+      headingSlugsByPath,
+      topLevelDirs,
+      isExcludedPath: (rel) => rel === "docs/runtime_ignored.md" || rel.startsWith("docs/runtime/"),
+    });
+
+    const edgeTargets = edges.map((e) => e.target).sort();
+    expect(edgeTargets).toEqual(["doc:docs_guide", "tool_dep:src_app"]);
+
+    expect(findings.length).toBe(3);
+    for (const f of findings) {
+      expect(f.severity).toBe("low");
+      expect(f.summary).toContain("(read-only synced spec; likely upstream reference)");
+      expect(f.recommendation.toLowerCase()).toContain("do not edit read-only");
+    }
+    expect(findings.map((f) => f.category)).toEqual(["broken_link", "broken_ref", "empty_glob"]);
+  });
+
+  it("preserves relative ../ traversal while ignoring alphanumeric .. ranges", () => {
+    const root = createTempRepo({
+      "core/a.md": "# A\n",
+      "docs/b.md": "# B\n",
+    });
+    const skeletonNodesByPath = new Map<string, string>([
+      ["core/a.md", "doc:core_a"],
+      ["docs/b.md", "doc:docs_b"],
+    ]);
+    const { edges, findings } = extractReferences({
+      sourceNodeId: "doc:core_a",
+      sourcePath: "core/a.md",
+      content: "See `../docs/b.md` and `docs/ADR-01..17.md` and `core/item01..item05.md`.\n",
+      repoRoot: root,
+      skeletonNodesByPath,
+      headingSlugsByPath: new Map(),
+      topLevelDirs: collectTopLevelDirs(root),
+    });
+    expect(edges.map((e) => e.target)).toEqual(["doc:docs_b"]);
+    expect(findings).toEqual([]);
+  });
 });

@@ -78,6 +78,17 @@ describe("SKILL.md contract", () => {
     expect(content).toContain("Mandatory Human Approval Gate");
   });
 
+  it("includes v0.1.1 Control-Flow Gating, quote ceiling, portable output_dir, skew check, and Upgrade section", () => {
+    expect(content).toContain("Control-Flow & Temporal Phase Gating");
+    expect(content).toContain("unconditional circular loading/delegation loops");
+    expect(content).toContain("<= 500");
+    expect(content).toContain("{tmp}/cog-audit/<profile_slug>");
+    expect(content).toContain("<CLI> --version");
+    expect(content).toContain("## Upgrade");
+    expect(content).toContain("NO `git clone`");
+    expect(content).toContain("preserve existing inner `.gitignore`");
+  });
+
   it("contains zero forbidden target-domain references", () => {
     expect(content).not.toMatch(/docgov/i);
     expect(content).not.toContain("cases/");

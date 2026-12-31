@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Thin GitHub Release bootstrapper for cog-audit on Linux, macOS, and WSL.
 # Verifies SHA256SUMS.txt before executing the downloaded binary, then delegates
-# placement and inner .gitignore creation to `cog-audit install`.
+# placement and inner .gitignore handling to `cog-audit install` while preserving
+# any existing inner .gitignore unless --track-skill or --no-gitignore is passed.
 
 REPO_SLUG="brunobenchimol/cog-audit"
 SCOPE="repo"
@@ -23,7 +24,7 @@ Options:
   --version latest|vX.Y.Z        Release version to install (default: latest)
   --repo <dir>                   Target repository root when --scope repo
   --track-skill                  Write inner .gitignore as 'bin/' (Thin Skill mode)
-  --no-gitignore                 Skip creating inner .gitignore
+  --no-gitignore                 Skip creating inner .gitignore (preserves existing on upgrade)
   --help                         Show this help message
 EOF
 }
@@ -151,9 +152,57 @@ echo "SHA-256 verified (${ACTUAL_HASH})."
 
 chmod +x "$BIN_PATH"
 
+# Snapshot existing inner .gitignore files unless caller explicitly overrides them.
+BACKUP_DIR="${TMP_DIR}/gi-backup"
+BACKUP_LIST=()
+if [[ "$TRACK_SKILL" != "true" && "$NO_GITIGNORE" != "true" ]]; then
+  IDES=()
+  if [[ "$IDE" == "all" ]]; then IDES=("antigravity" "claude"); else IDES=("$IDE"); fi
+  if [[ "$SCOPE" == "global" ]]; then
+    for i in "${IDES[@]}"; do
+      if [[ "$i" == "antigravity" ]]; then
+        d="${HOME}/.gemini/antigravity/skills/cog-audit"
+      else
+        d="${HOME}/.claude/skills/cog-audit"
+      fi
+      [[ -f "${d}/.gitignore" ]] && BACKUP_LIST+=("${d}/.gitignore")
+    done
+  else
+    BASE_REPO="${TARGET_REPO:-$PWD}"
+    for i in "${IDES[@]}"; do
+      if [[ "$i" == "antigravity" ]]; then
+        d="${BASE_REPO}/.agents/skills/cog-audit"
+      else
+        d="${BASE_REPO}/.claude/skills/cog-audit"
+      fi
+      [[ -f "${d}/.gitignore" ]] && BACKUP_LIST+=("${d}/.gitignore")
+    done
+  fi
+  if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
+    mkdir -p "$BACKUP_DIR"
+    idx=0
+    for gi in "${BACKUP_LIST[@]}"; do
+      cp -p "$gi" "${BACKUP_DIR}/${idx}.gitignore"
+      idx=$((idx + 1))
+    done
+  fi
+fi
+
 INSTALL_ARGS=("install" "--scope" "$SCOPE" "--ide" "$IDE")
 [[ -n "$TARGET_REPO" ]] && INSTALL_ARGS+=("--repo" "$TARGET_REPO")
 [[ "$TRACK_SKILL" == "true" ]] && INSTALL_ARGS+=("--track-skill")
 [[ "$NO_GITIGNORE" == "true" ]] && INSTALL_ARGS+=("--no-gitignore")
 
 "$BIN_PATH" "${INSTALL_ARGS[@]}"
+
+# Restore preserved inner .gitignore if an older binary overwrote it.
+if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
+  idx=0
+  for gi in "${BACKUP_LIST[@]}"; do
+    bkp="${BACKUP_DIR}/${idx}.gitignore"
+    if [[ -f "$bkp" ]] && ! cmp -s "$bkp" "$gi" 2>/dev/null; then
+      cp -p "$bkp" "$gi"
+    fi
+    idx=$((idx + 1))
+  done
+fi

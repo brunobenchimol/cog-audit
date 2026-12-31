@@ -16,7 +16,7 @@ import {
 } from "../src/embedded_assets.ts";
 import { normalizeRepoPath } from "../src/glob.ts";
 import { isHardBlocked, isSelfSkillPath, isWithinRepoRoot } from "../src/ignore.ts";
-import { installSkill } from "../src/install.ts";
+import { installExecutableAtomically, installSkill } from "../src/install.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const CLI_PATH = path.join(REPO_ROOT, "src", "cli.ts");
@@ -152,11 +152,61 @@ describe("install inner .gitignore isolation", () => {
     const repo = makeTempDir("cog-audit-cli-install-");
     const res = runCli(["install", "--scope", "repo", "--repo", repo, "--ide", "antigravity", "--json"]);
     expect(res.status).toBe(0);
-    const parsed = JSON.parse(res.stdout) as { ok: boolean; command: string; gitignore_mode: string; installed_dirs: unknown[] };
+    const parsed = JSON.parse(res.stdout) as {
+      ok: boolean;
+      command: string;
+      gitignore_mode: string;
+      installed_dirs: { gitignore_status: string }[];
+    };
     expect(parsed.ok).toBe(true);
     expect(parsed.command).toBe("install");
     expect(parsed.gitignore_mode).toBe("ignore_all");
     expect(parsed.installed_dirs).toHaveLength(1);
+    expect(parsed.installed_dirs[0]?.gitignore_status).toBe("written");
+  });
+
+  test("reinstall/upgrade preserves existing inner .gitignore unless overridden", () => {
+    const repo = makeTempDir("cog-audit-gi-preserve-");
+    initGitRepo(repo);
+
+    // First install with --track-skill writes 'bin/\n'.
+    const first = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity", trackSkill: true });
+    expect(first.installed_dirs[0]?.gitignore_status).toBe("written");
+    const giPath = path.join(repo, ".agents", "skills", "cog-audit", ".gitignore");
+    expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\n");
+
+    // Reinstall/upgrade without flags must preserve existing 'bin/\n' untouched.
+    const upgrade = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
+    expect(upgrade.installed_dirs[0]?.gitignore_status).toBe("preserved");
+    expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\n");
+
+    // Explicit --no-gitignore does not delete existing file and reports skipped.
+    const noGi = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity", noGitignore: true });
+    expect(noGi.installed_dirs[0]?.gitignore_status).toBe("skipped");
+    expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\n");
+
+    // Custom .gitignore content is also preserved on upgrade without flags.
+    fs.writeFileSync(giPath, "bin/\ncustom.local\n", "utf8");
+    const upgradeCustom = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
+    expect(upgradeCustom.installed_dirs[0]?.gitignore_status).toBe("preserved");
+    expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\ncustom.local\n");
+  });
+
+  test("installExecutableAtomically hardlinks second destination on same filesystem", () => {
+    const root = makeTempDir("cog-audit-hardlink-");
+    const srcBin = writeText(root, "src/cog-audit-stub", "fake-binary-payload-v0.1.1");
+    const destA = path.join(root, "ide-a");
+    const destB = path.join(root, "ide-b");
+
+    const first = installExecutableAtomically(srcBin, destA);
+    expect(first.linkMode).toBe("copied");
+    const second = installExecutableAtomically(srcBin, destB, first.path);
+    expect(second.linkMode).toBe("hardlinked");
+
+    const statA = fs.statSync(first.path);
+    const statB = fs.statSync(second.path);
+    expect(statA.ino).toBe(statB.ino);
+    expect(fs.readFileSync(second.path, "utf8")).toBe("fake-binary-payload-v0.1.1");
   });
 });
 
@@ -318,12 +368,18 @@ describe("Win32 path parity, zip archive, llms.txt & governance invariants", () 
   test("llms.txt <= 2 KB, versions match, files <= 500L LF no BOM, and src/ui stay 100% offline", () => {
     const llmsPath = path.join(REPO_ROOT, "llms.txt");
     const llmsBuf = fs.readFileSync(llmsPath);
+    const llmsText = llmsBuf.toString("utf8");
     expect(llmsBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
-    expect(llmsBuf.toString("utf8").includes("\r")).toBe(false);
+    expect(llmsText.includes("\r")).toBe(false);
     expect(llmsBuf.byteLength).toBeLessThanOrEqual(2048);
+    expect(llmsText).toMatch(/git clone/i);
+    expect(llmsText).toContain("active IDE");
+    expect(llmsText).toContain("raw.githubusercontent.com");
+    expect(llmsText).toContain("preserving inner `.gitignore`");
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const skillText = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8");
+    expect(pkg.version).toBe("0.1.1");
     expect(COG_AUDIT_VERSION).toBe(pkg.version);
     expect(skillText).toMatch(new RegExp(`version:\\s*"${pkg.version.replace(/\./g, "\\.")}"`));
 

@@ -18,8 +18,8 @@ import {
   makeTopicKey,
   normalizeRepoPath,
 } from "./glob.ts";
-import { findDependencyCycles, findForbiddenPatterns, findOrphanNodes } from "./graph_checks.ts";
-import { isHardBlocked, isUniversalIgnoredDir, resolveSafeRealPath } from "./ignore.ts";
+import { findForbiddenPatterns, findOrphanNodes } from "./graph_checks.ts";
+import { IgnoreEngine, isHardBlocked, isUniversalIgnoredDir, resolveSafeRealPath } from "./ignore.ts";
 import {
   type DeterministicFinding,
   type StructuralEdge,
@@ -182,6 +182,7 @@ function matchesPatternOrExact(relPosix: string, pattern: string): boolean {
 function collectIncludedFiles(
   canonicalRoot: string,
   profile: ProfileConfig,
+  ignoreEngine: IgnoreEngine,
 ): { relPath: string; safePath: string }[] {
   const includeRegexes = profile.include.map(compileScopeGlob);
   const excludeRegexes = (profile.exclude ?? []).map(compileScopeGlob);
@@ -193,6 +194,7 @@ function collectIncludedFiles(
     const safeDir = resolveSafeRealPath(dirAbs, canonicalRoot);
     if (!safeDir || visited.has(safeDir)) return;
     visited.add(safeDir);
+    ignoreEngine.loadDirectory(safeDir, dirRel, canonicalRoot);
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(safeDir, { withFileTypes: true }); } catch { return; }
     entries.sort((a, b) => cmpLex(a.name, b.name));
@@ -289,7 +291,11 @@ export function collectRepository(options: CollectOptions): CollectResult {
   const reportLang = options.reportLang ?? profile.report_lang ?? DEFAULT_REPORT_LANG;
   const outDir = resolveOutputDir(profile.output_dir, profile.profile_name, options.outDir);
 
-  const files = collectIncludedFiles(canonicalRoot, profile);
+  const ignoreEngine = new IgnoreEngine();
+  const files = collectIncludedFiles(canonicalRoot, profile, ignoreEngine);
+  const excludeRegexes = (profile.exclude ?? []).map(compileScopeGlob);
+  const isExcludedPath = (rel: string, isDir = false): boolean =>
+    excludeRegexes.some((re) => re.test(rel)) || ignoreEngine.isIgnored(rel, isDir);
   const usedIds = new Set<string>();
   const records: InternalFileRecord[] = [];
   const skeletonNodesByPath = new Map<string, string>();
@@ -371,12 +377,14 @@ export function collectRepository(options: CollectOptions): CollectResult {
     const extracted = extractReferences({
       sourceNodeId: rec.node.id,
       sourcePath: rec.node.path,
+      sourceReadOnly: rec.node.read_only,
       content: rec.lfContent,
       repoRoot: canonicalRoot,
       skeletonNodesByPath,
       headingSlugsByPath,
       topLevelDirs,
       excludePatterns: profile.exclude,
+      isExcludedPath,
     });
     for (const edge of extracted.edges) {
       const key = `${edge.source}|${edge.target}|${edge.relation}`;
@@ -386,10 +394,8 @@ export function collectRepository(options: CollectOptions): CollectResult {
   }
 
   const nodes = records.map((r) => r.node);
-  const nodesById = new Map(nodes.map((n) => [n.id, n]));
   const anchorIds = nodes.filter((n) => n.is_anchor).map((n) => n.id);
   rawFindings.push(...findOrphanNodes(nodes, anchorIds, structuralEdges));
-  rawFindings.push(...findDependencyCycles(nodesById, structuralEdges));
   rawFindings.push(...findForbiddenPatterns(records, profile));
 
   rawFindings.sort((a, b) =>

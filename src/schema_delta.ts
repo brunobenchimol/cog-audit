@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseJsonText } from "./config.ts";
 import {
   COGNITIVE_CATEGORIES,
   SEMANTIC_EDGE_RELATIONS,
@@ -461,7 +462,7 @@ export function loadDelta(deltaPath: string): LoadedDeltaResult {
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonText(rawText);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Malformed JSON.";
     return {

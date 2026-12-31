@@ -10,6 +10,7 @@ export const CONCRETE_NODE_TYPES = [
 
 export const VIRTUAL_NODE_TYPES = ["state_artifact", "gap_virtual"] as const;
 export const CONTEXT_GROUP_MODES = ["co_loaded", "mutually_exclusive"] as const;
+export const ANCHOR_INHERITANCE_MODES = ["inherited", "isolated", "unknown"] as const;
 export const STRUCTURAL_EDGE_RELATIONS = ["depends_on", "triggers", "references"] as const;
 export const SEMANTIC_EDGE_RELATIONS = [
   "contradicts", "overlaps", "drifts_from",
@@ -29,10 +30,16 @@ export const NODE_HEALTH_LEVELS = ["critical", "high", "medium", "low", "ok"] as
 
 export type ConcreteNodeType = (typeof CONCRETE_NODE_TYPES)[number];
 export type ContextGroupMode = (typeof CONTEXT_GROUP_MODES)[number];
+export type AnchorInheritanceMode = (typeof ANCHOR_INHERITANCE_MODES)[number];
 export type Severity = (typeof SEVERITIES)[number];
 
 export interface NodeTypeRule { glob: string; type: ConcreteNodeType; }
-export interface ContextGroupConfig { name: string; mode: ContextGroupMode; files: string[]; }
+export interface ContextGroupConfig {
+  name: string;
+  mode: ContextGroupMode;
+  anchor_inheritance?: AnchorInheritanceMode;
+  files: string[];
+}
 export interface BudgetRule {
   glob: string;
   max_bytes_lf?: number;
@@ -90,7 +97,8 @@ const ROOT_KEYS = [
   "context_groups", "budgets", "forbidden_patterns", "corpus_packing",
 ] as const;
 const NODE_TYPE_KEYS = ["glob", "type"] as const;
-const CONTEXT_GROUP_KEYS = ["name", "mode", "files"] as const;
+const CONTEXT_GROUP_KEYS = ["name", "mode", "anchor_inheritance", "files"] as const;
+const CONTEXT_GROUP_REQUIRED_KEYS = ["name", "mode", "files"] as const;
 const BUDGET_KEYS = [
   "glob", "max_bytes_lf", "max_bytes_crlf", "max_lines", "max_tokens", "budget_exempt",
 ] as const;
@@ -264,7 +272,7 @@ export function validateProfile(input: unknown): ValidationDiagnostic[] {
 
   if (input.context_groups !== undefined) {
     const seenNames = new Set<string>();
-    checkObjectArray(input.context_groups, "$.context_groups", CONTEXT_GROUP_KEYS, CONTEXT_GROUP_KEYS, diags, (o, p) => {
+    checkObjectArray(input.context_groups, "$.context_groups", CONTEXT_GROUP_KEYS, CONTEXT_GROUP_REQUIRED_KEYS, diags, (o, p) => {
       if ("name" in o && checkString(o.name, `${p}.name`, diags, { pattern: CONTEXT_GROUP_NAME_RE })) {
         if (seenNames.has(o.name)) {
           addDiag(diags, "DUPLICATE_CONTEXT_GROUP", `${p}.name`, `Duplicate context group name '${o.name}'.`);
@@ -273,6 +281,7 @@ export function validateProfile(input: unknown): ValidationDiagnostic[] {
         }
       }
       if ("mode" in o) checkEnum(o.mode, CONTEXT_GROUP_MODES, `${p}.mode`, diags);
+      if (o.anchor_inheritance !== undefined) checkEnum(o.anchor_inheritance, ANCHOR_INHERITANCE_MODES, `${p}.anchor_inheritance`, diags);
       if ("files" in o) checkStringArray(o.files, `${p}.files`, diags, 1);
     });
   }

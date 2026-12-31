@@ -28,6 +28,7 @@ import {
   extractReferences,
 } from "./ref_extractor.ts";
 import type {
+  AnchorInheritanceMode,
   BudgetRule,
   ConcreteNodeType,
   ContextGroupMode,
@@ -64,6 +65,7 @@ export interface SkeletonNode {
 export interface SkeletonContextGroup {
   name: string;
   mode: ContextGroupMode;
+  anchor_inheritance?: AnchorInheritanceMode;
   node_ids: string[];
   total_bytes_crlf: number;
   total_estimated_tokens: number;
@@ -79,6 +81,8 @@ export interface Skeleton {
     repo_root: string;
     commit_ref: string | null;
     branch: string | null;
+    commit_subject?: string | null;
+    git_tag?: string | null;
     total_files: number;
     total_bytes_lf: number;
     total_bytes_crlf: number;
@@ -363,6 +367,7 @@ export function collectRepository(options: CollectOptions): CollectResult {
     return {
       name: group.name,
       mode: group.mode,
+      anchor_inheritance: group.anchor_inheritance ?? "unknown",
       node_ids: members.map((m) => m.node.id),
       total_bytes_crlf: totalBytesCrlf,
       total_estimated_tokens: totalEstimatedTokens,
@@ -431,6 +436,8 @@ export function collectRepository(options: CollectOptions): CollectResult {
       repo_root: canonicalRoot,
       commit_ref: gitMeta.commit_ref,
       branch: gitMeta.branch,
+      commit_subject: gitMeta.commit_subject,
+      git_tag: gitMeta.git_tag,
       total_files: nodes.length,
       total_bytes_lf: nodes.reduce((s, n) => s + n.bytes_lf, 0),
       total_bytes_crlf: nodes.reduce((s, n) => s + n.bytes_crlf, 0),

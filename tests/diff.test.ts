@@ -311,6 +311,8 @@ describe("computeSnapshotDiff", () => {
       profile_name: "DemoRepo",
       commit_ref: "1111111",
       branch: "main",
+      commit_subject: null,
+      git_tag: null,
       generated_at: "2026-12-30T21:10:00Z",
     });
 

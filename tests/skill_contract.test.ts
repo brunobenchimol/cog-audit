@@ -7,6 +7,7 @@ import { loadProfile } from "../src/config.ts";
 import { discoverRepository } from "../src/discover.ts";
 import { validateDelta } from "../src/schema_delta.ts";
 import {
+  ANCHOR_INHERITANCE_MODES,
   COGNITIVE_CATEGORIES,
   CONCRETE_NODE_TYPES,
   CONTEXT_GROUP_MODES,
@@ -78,9 +79,11 @@ describe("SKILL.md contract", () => {
     expect(content).toContain("Mandatory Human Approval Gate");
   });
 
-  it("includes v0.1.1 Control-Flow Gating, quote ceiling, portable output_dir, skew check, and Upgrade section", () => {
+  it("includes v0.1.2 audit_summary ceiling, anchor_inheritance guidance, and v0.1.1 rules", () => {
     expect(content).toContain("Control-Flow & Temporal Phase Gating");
     expect(content).toContain("unconditional circular loading/delegation loops");
+    expect(content).toContain("audit_summary <= 1200");
+    expect(content).toContain("anchor_inheritance");
     expect(content).toContain("<= 500");
     expect(content).toContain("{tmp}/cog-audit/<profile_slug>");
     expect(content).toContain("<CLI> --version");
@@ -124,6 +127,9 @@ describe("SKILL.md contract", () => {
       expect(content).toContain(`\`${val}\``);
     }
     for (const val of CONTEXT_GROUP_MODES) {
+      expect(content).toContain(`\`${val}\``);
+    }
+    for (const val of ANCHOR_INHERITANCE_MODES) {
       expect(content).toContain(`\`${val}\``);
     }
   });

@@ -16,11 +16,13 @@ function validBaseProfile(): Record<string, unknown> {
       {
         name: "bootstrap_layer",
         mode: "co_loaded",
+        anchor_inheritance: "inherited",
         files: ["AGENTS.md"],
       },
       {
         name: "disjoint_workers",
         mode: "mutually_exclusive",
+        anchor_inheritance: "isolated",
         files: ["skills/**/SKILL.md"],
       },
     ],
@@ -144,6 +146,28 @@ describe("validateProfile (.cog-audit.json)", () => {
     expect(
       diags.some(
         (d) => d.code === "INVALID_BUDGET_RULE" && d.json_path === "$.budgets[2]",
+      ),
+    ).toBe(true);
+  });
+
+  test("validates optional context_groups[].anchor_inheritance enum and omitted default", () => {
+    for (const valid of ["inherited", "isolated", "unknown", undefined] as const) {
+      const profile = validBaseProfile();
+      const group = (profile.context_groups as Record<string, unknown>[])[0]!;
+      if (valid === undefined) delete group.anchor_inheritance;
+      else group.anchor_inheritance = valid;
+      expect(validateProfile(profile)).toEqual([]);
+    }
+
+    const bad = validBaseProfile();
+    (bad.context_groups as Record<string, unknown>[])[0]!.anchor_inheritance = "always";
+    const diags = validateProfile(bad);
+    expect(
+      diags.some(
+        (d) =>
+          d.code === "INVALID_ENUM" &&
+          d.json_path === "$.context_groups[0].anchor_inheritance" &&
+          d.allowed_values?.join(",") === "inherited,isolated,unknown",
       ),
     ).toBe(true);
   });

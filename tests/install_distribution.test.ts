@@ -382,7 +382,7 @@ describe("Win32 path parity, zip archive, llms.txt & governance invariants", () 
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const skillText = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8");
-    expect(pkg.version).toBe("0.1.1");
+    expect(pkg.version).toBe("0.1.2");
     expect(COG_AUDIT_VERSION).toBe(pkg.version);
     expect(skillText).toMatch(new RegExp(`version:\\s*"${pkg.version.replace(/\./g, "\\.")}"`));
 

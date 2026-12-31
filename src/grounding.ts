@@ -102,6 +102,8 @@ export interface BundlePayload {
     report_lang: string;
     commit_ref: string | null;
     branch: string | null;
+    commit_subject?: string | null;
+    git_tag?: string | null;
     audit_summary: string;
     total_files: number;
     total_bytes_lf: number;
@@ -437,6 +439,8 @@ export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options:
       report_lang: options.reportLang ?? delta.report_lang ?? skeleton.meta.report_lang,
       commit_ref: skeleton.meta.commit_ref,
       branch: skeleton.meta.branch,
+      commit_subject: skeleton.meta.commit_subject ?? null,
+      git_tag: skeleton.meta.git_tag ?? null,
       audit_summary: delta.audit_summary,
       total_files: skeleton.meta.total_files,
       total_bytes_lf: skeleton.meta.total_bytes_lf,
@@ -446,7 +450,7 @@ export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options:
       counts,
       grounding_summary: groundingSummary,
     },
-    context_groups: skeleton.context_groups.map((cg) => ({ ...cg, node_ids: [...cg.node_ids] })),
+    context_groups: skeleton.context_groups.map((cg) => ({ ...cg, anchor_inheritance: cg.anchor_inheritance ?? "unknown", node_ids: [...cg.node_ids] })),
     nodes,
     edges,
     findings,

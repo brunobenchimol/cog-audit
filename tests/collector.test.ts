@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { bundleAuditHtml, loadSkeletonFile } from "../src/bundler.ts";
 import { ProfileLoadError, collectRepository } from "../src/collector.ts";
+import { getGitMetadata, loadProfile } from "../src/config.ts";
+import { loadDelta } from "../src/schema_delta.ts";
 import type { ProfileConfig } from "../src/schema_profile.ts";
 
 const tempDirs: string[] = [];
@@ -227,5 +231,80 @@ describe("collector", () => {
     expect(node.bytes_crlf).toBe(raw.byteLength);
     expect(node.lines).toBe(2);
     expect(node.sha256.length).toBe(64);
+  });
+
+  it("strips UTF-8 BOM when loading profile, skeleton.json, and delta.json and propagates anchor_inheritance", () => {
+    const profile: ProfileConfig = {
+      schema_version: 1,
+      profile_name: "BomTest",
+      anchors: ["AGENTS.md"],
+      include: ["AGENTS.md"],
+      context_groups: [
+        { name: "explicit_group", mode: "co_loaded", anchor_inheritance: "inherited", files: ["AGENTS.md"] },
+        { name: "omitted_group", mode: "mutually_exclusive", files: ["AGENTS.md"] },
+      ],
+    };
+    const { repoRoot, outDir, profilePath } = createFixture({ "AGENTS.md": "# Root\nRule.\n" });
+    fs.writeFileSync(profilePath, `\uFEFF${JSON.stringify(profile, null, 2)}`, "utf8");
+
+    expect(loadProfile(profilePath).diagnostics).toEqual([]);
+    const { skeleton, skeletonPath } = collectRepository({ repoRoot, profilePath, outDir });
+    expect(skeleton.context_groups.find((g) => g.name === "explicit_group")?.anchor_inheritance).toBe("inherited");
+    expect(skeleton.context_groups.find((g) => g.name === "omitted_group")?.anchor_inheritance).toBe("unknown");
+
+    fs.writeFileSync(skeletonPath, `\uFEFF${fs.readFileSync(skeletonPath, "utf8")}`, "utf8");
+    expect(loadSkeletonFile(skeletonPath).diagnostics).toEqual([]);
+
+    const deltaPath = path.join(outDir, "delta.json");
+    fs.writeFileSync(
+      deltaPath,
+      `\uFEFF${JSON.stringify({
+        schema_version: 1,
+        report_lang: "en-US",
+        audit_summary: "Clean BOM round-trip verification.",
+        virtual_nodes: [],
+        semantic_edges: [],
+        findings: [],
+      })}`,
+      "utf8",
+    );
+    expect(loadDelta(deltaPath).diagnostics).toEqual([]);
+
+    const bundled = bundleAuditHtml({ skeletonPath, deltaPath });
+    expect(bundled.payload.context_groups.find((g) => g.name === "explicit_group")?.anchor_inheritance).toBe("inherited");
+    expect(bundled.payload.context_groups.find((g) => g.name === "omitted_group")?.anchor_inheritance).toBe("unknown");
+  });
+
+  it("captures commit_subject (capped at 200 chars) and git_tag cleanly, returning null when untagged or non-git", () => {
+    const nonGit = createFixture({ "AGENTS.md": "# Root\n" });
+    const nonGitMeta = getGitMetadata(nonGit.repoRoot);
+    expect(nonGitMeta.commit_ref).toBeNull();
+    expect(nonGitMeta.branch).toBeNull();
+    expect(nonGitMeta.commit_subject).toBeNull();
+    expect(nonGitMeta.git_tag).toBeNull();
+
+    const { repoRoot, outDir, profilePath } = createFixture(
+      { "AGENTS.md": "# Root\n" },
+      { schema_version: 1, profile_name: "GitLabels", include: ["AGENTS.md"], anchors: ["AGENTS.md"] },
+    );
+    execFileSync("git", ["init"], { cwd: repoRoot, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repoRoot, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: repoRoot, stdio: "ignore" });
+    execFileSync("git", ["add", "AGENTS.md"], { cwd: repoRoot, stdio: "ignore" });
+    const longSubject = `feat: ${"x".repeat(240)}`;
+    execFileSync("git", ["commit", "-m", longSubject], { cwd: repoRoot, stdio: "ignore" });
+
+    const untagged = getGitMetadata(repoRoot);
+    expect(untagged.commit_subject?.length).toBe(200);
+    expect(untagged.commit_subject).toBe(longSubject.slice(0, 200));
+    expect(untagged.git_tag).toBeNull();
+
+    execFileSync("git", ["tag", "-a", "v0.1.2-test", "-m", "test tag"], { cwd: repoRoot, stdio: "ignore" });
+    const tagged = getGitMetadata(repoRoot);
+    expect(tagged.git_tag).toBe("v0.1.2-test");
+
+    const { skeleton } = collectRepository({ repoRoot, profilePath, outDir });
+    expect(skeleton.meta.commit_subject).toBe(longSubject.slice(0, 200));
+    expect(skeleton.meta.git_tag).toBe("v0.1.2-test");
   });
 });

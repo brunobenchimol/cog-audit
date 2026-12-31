@@ -9,7 +9,7 @@ import {
   validateProfile,
 } from "./schema_profile.ts";
 
-export const COG_AUDIT_VERSION = "0.1.1";
+export const COG_AUDIT_VERSION = "0.1.2";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
 
@@ -108,7 +108,11 @@ export function toPosixRelative(absPath: string, repoRoot: string): string {
 export interface GitMetadata {
   commit_ref: string | null;
   branch: string | null;
+  commit_subject: string | null;
+  git_tag: string | null;
 }
+
+const MAX_COMMIT_SUBJECT_LEN = 200;
 
 export function getGitMetadata(repoRoot: string): GitMetadata {
   const readGit = (args: string[]): string | null => {
@@ -123,10 +127,25 @@ export function getGitMetadata(repoRoot: string): GitMetadata {
       return null;
     }
   };
+  const rawSubject = readGit(["log", "-1", "--pretty=%s"]);
   return {
     commit_ref: readGit(["rev-parse", "--short", "HEAD"]),
     branch: readGit(["rev-parse", "--abbrev-ref", "HEAD"]),
+    commit_subject: rawSubject ? rawSubject.slice(0, MAX_COMMIT_SUBJECT_LEN) : null,
+    git_tag: readGit(["describe", "--tags", "--exact-match"]),
   };
+}
+
+/**
+ * Strips a leading UTF-8 BOM (`\uFEFF`) before calling `JSON.parse()` so JSON
+ * files written by Windows PowerShell 5.1 parse cleanly.
+ */
+export function parseJsonText<T = unknown>(raw: string): T {
+  return JSON.parse(raw.replace(/^\uFEFF/, "")) as T;
+}
+
+export function readJsonFile<T = unknown>(filePath: string): T {
+  return parseJsonText<T>(fs.readFileSync(filePath, "utf8"));
 }
 
 export interface LoadedProfileResult {
@@ -155,7 +174,7 @@ export function loadProfile(profilePath: string): LoadedProfileResult {
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonText(rawText);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Malformed JSON.";
     return {

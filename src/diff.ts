@@ -61,6 +61,8 @@ export interface SnapshotDiff {
     profile_name: string;
     commit_ref: string | null;
     branch: string | null;
+    commit_subject?: string | null;
+    git_tag?: string | null;
     generated_at: string;
   };
   resolved: DiffFindingSummary[];
@@ -311,6 +313,8 @@ export function computeSnapshotDiff(
       profile_name: prevPayload.meta.profile_name,
       commit_ref: prevPayload.meta.commit_ref,
       branch: prevPayload.meta.branch,
+      commit_subject: prevPayload.meta.commit_subject ?? null,
+      git_tag: prevPayload.meta.git_tag ?? null,
       generated_at: prevPayload.meta.generated_at,
     },
     resolved,

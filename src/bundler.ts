@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Skeleton } from "./collector.ts";
-import { toWslWindowsPath } from "./config.ts";
+import { parseJsonText, toWslWindowsPath } from "./config.ts";
 import { getEmbeddedAsset } from "./embedded_assets.ts";
 import {
   PayloadExtractionError,
@@ -94,7 +94,7 @@ export function loadSkeletonFile(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonText(rawText);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Malformed JSON.";
     return {

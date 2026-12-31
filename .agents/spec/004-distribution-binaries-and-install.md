@@ -1,7 +1,7 @@
 # Spec 004: Standalone Binaries, Offline `install`, Inner `.gitignore` & Agentic Install
 
 - **Spec ID:** `004`
-- **Status:** Approved
+- **Status:** Implemented
 - **Target Version:** `v0.1.0`
 - **Date:** 2026-12-31
 - **Related ADRs:** [ADR-008](../../docs/adr/ADR-008-runtime-packaging-and-language-policy.md), [ADR-009](../../docs/adr/ADR-009-standalone-binaries-and-agentic-install.md)

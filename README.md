@@ -8,6 +8,37 @@ Instead of spinning up background daemons, vector databases, or third-party SaaS
 
 ---
 
+## Agentic Install (LLM Quickstart)
+
+Machine-readable discovery for AI agents: **[`llms.txt`](llms.txt)** (`<= 2 KB`).
+
+1. **Choose your platform asset** from [`https://github.com/brunobenchimol/cog-audit/releases/latest/download`](https://github.com/brunobenchimol/cog-audit/releases/latest/download) (or pinned `/download/v<VERSION>/`):
+
+| OS / Arch | Standalone Binary | Flat Skill Archive |
+| :--- | :--- | :--- |
+| `windows-x64` | `cog-audit-windows-x64.exe` | `cog-audit-skill-windows-x64.zip` |
+| `linux-x64` | `cog-audit-linux-x64` | `cog-audit-skill-linux-x64.tar.gz` |
+| `darwin-arm64` | `cog-audit-darwin-arm64` | `cog-audit-skill-darwin-arm64.tar.gz` |
+| `darwin-x64` | `cog-audit-darwin-x64` | `cog-audit-skill-darwin-x64.tar.gz` |
+
+2. **Confirm with the user, verify `SHA256SUMS.txt`, and run the offline installer** (never modifies `<target-repo>/.gitignore` or `.git/info/exclude` — writes an inner `.gitignore` of `*` by default, or `bin/` with `--track-skill`):
+
+```powershell
+# Windows (PowerShell)
+Invoke-WebRequest -UseBasicParsing https://github.com/brunobenchimol/cog-audit/releases/latest/download/install.ps1 -OutFile $env:TEMP\install.ps1
+& $env:TEMP\install.ps1 -Scope repo -Ide all
+```
+
+```bash
+# Linux / macOS / WSL
+curl -fsSL https://github.com/brunobenchimol/cog-audit/releases/latest/download/install.sh -o /tmp/cog-audit-install.sh
+bash /tmp/cog-audit-install.sh --scope repo --ide all
+```
+
+> Pass `--track-skill` / `-TrackSkill` to track `SKILL.md` + `VERSION` + `.gitignore` (`bin/`) for team repos (Thin Skill + Auto-Bootstrap mode), or `--scope global` / `-Scope global` for user-wide install.
+
+---
+
 ## Why `cog-audit` Exists
 
 Modern agent repositories are defined primarily in Markdown and structured configs rather than compiled programming languages. Existing developer tools leave a clear gap:
@@ -64,10 +95,24 @@ Modern agent repositories are defined primarily in Markdown and structured confi
 
 ## Installation & Usage
 
-`cog-audit` is designed for **dual distribution** from a single checkout (powered by **Bun + TypeScript**, with no Python dependency):
+`cog-audit` supports **standalone compiled binaries** (zero runtime required), **Thin Skill + Auto-Bootstrap**, and **source checkout** development (Bun + TypeScript):
 
-### 1. Install the Standalone CLI (`bun link`)
-Run inside WSL/Linux/macOS from the repository root:
+### 1. Prebuilt Standalone Binary (Recommended)
+Use the bootstrapper commands in [Agentic Install](#agentic-install-llm-quickstart) above, or after verifying a downloaded binary against `SHA256SUMS.txt`, run:
+
+```bash
+# Repo-local invisible install (inner .gitignore = '*')
+./cog-audit install --scope repo --repo /path/to/target-repo --ide all
+
+# Team-shared Thin Skill install (inner .gitignore = 'bin/')
+./cog-audit install --scope repo --repo /path/to/target-repo --track-skill
+
+# Global install for Antigravity and Claude Code
+./cog-audit install --scope global --ide all
+```
+
+### 2. Source Checkout (Dev Mode — `bun link` + Symlink)
+Run inside WSL/Linux/macOS (or Windows with Bun installed) from the repository root:
 
 ```bash
 cd /path/to/cog-audit
@@ -75,9 +120,6 @@ bun install
 bun link
 command -v cog-audit
 ```
-
-### 2. Install the Portable Agent Skill (Symlink)
-Link the repository root so `SKILL.md` and `src/cli.ts` resolve cleanly in both agents:
 
 ```bash
 # Google Antigravity
@@ -89,7 +131,7 @@ mkdir -p ~/.claude/skills
 ln -sfn /path/to/cog-audit ~/.claude/skills/cog-audit
 ```
 
-> If `cog-audit` is not on `$PATH`, `SKILL.md` automatically falls back to `bun run <skill_dir>/src/cli.ts`.
+> `SKILL.md` resolves the CLI in 4 tiers: `<skill_dir>/bin/cog-audit(.exe)` → `$PATH` → `bun run <skill_dir>/src/cli.ts` → Thin Skill Auto-Bootstrap (explicit user confirmation + `SHA256SUMS.txt` verification).
 
 ### 3. Quick Start
 
@@ -119,6 +161,7 @@ cog-audit bundle --skeleton /tmp/cog-audit/target/skeleton.json \
 ```text
 cog-audit/
 ├── README.md                 # Project overview and usage
+├── llms.txt                  # Compact (<= 2 KB) agentic install discovery
 ├── ARCHITECTURE.md           # System topology, trust boundaries, and validation protocol
 ├── AGENTS.md                 # Engineering governance for developing cog-audit
 ├── .agents/
@@ -126,14 +169,16 @@ cog-audit/
 │       ├── README.md
 │       ├── 001-core-pipeline-and-schemas.md
 │       ├── 002-cognitive-audit-skill.md
-│       └── 003-offline-html-viewer-ux.md
+│       ├── 003-offline-html-viewer-ux.md
+│       └── 004-distribution-binaries-and-install.md
 ├── docs/
-│   └── adr/                  # Architectural Decision Records (ADR-001 through ADR-008)
+│   └── adr/                  # Architectural Decision Records (ADR-001 through ADR-009)
 │       └── README.md
-├── SKILL.md                  # Portable Stage 2 Skill (implemented per Spec 002)
-├── src/                      # Bun/TypeScript CLI & pipeline modules (<= 500L each)
+├── SKILL.md                  # Portable Stage 2 Skill (implemented per Spec 002 / 004)
+├── scripts/                  # Release builder & thin verified bootstrappers (outside src/)
+├── src/                      # Bun/TypeScript CLI & pipeline modules (<= 500L each, zero network)
 ├── ui/                       # Modular offline viewer assets bundled into cog-audit.html
-└── tests/                    # Automated unit, grounding, diff, and fixture tests
+└── tests/                    # Automated unit, grounding, diff, install, and fixture tests
 ```
 
 ---
@@ -142,8 +187,9 @@ cog-audit/
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — End-to-end topology, module boundaries, security/ZDR model, and benchmark protocol.
 - **[AGENTS.md](AGENTS.md)** — Mandatory rules and workflow for agents contributing to `cog-audit`.
-- **[.agents/spec/README.md](.agents/spec/README.md)** — Sequential index of formal engineering specifications (`001`–`003`).
-- **[docs/adr/README.md](docs/adr/README.md)** — Index of all Architectural Decision Records (`ADR-001`–`ADR-008`).
+- **[.agents/spec/README.md](.agents/spec/README.md)** — Sequential index of formal engineering specifications (`001`–`004`).
+- **[docs/adr/README.md](docs/adr/README.md)** — Index of all Architectural Decision Records (`ADR-001`–`ADR-009`).
+- **[llms.txt](llms.txt)** — Machine-readable release matrix and install protocol for AI agents.
 
 ---
 

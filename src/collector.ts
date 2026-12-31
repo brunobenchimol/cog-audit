@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
-  COG_AUDIT_VERSION,
   DEFAULT_PROFILE_FILENAME,
   DEFAULT_REPORT_LANG,
+  getCliVersion,
   getGitMetadata,
   loadProfile,
   resolveOutputDir,
@@ -419,7 +419,7 @@ export function collectRepository(options: CollectOptions): CollectResult {
     schema_version: 1,
     meta: {
       generated_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-      cog_audit_version: COG_AUDIT_VERSION,
+      cog_audit_version: getCliVersion(),
       profile_name: profile.profile_name,
       report_lang: reportLang,
       repo_root: canonicalRoot,

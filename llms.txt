@@ -1,0 +1,36 @@
+# cog-audit — Agentic Install Discovery
+
+Offline-first cognitive architecture auditor for Markdown AI agent repos.
+Zero network calls in CLI/UI; all downloads occur only via verified GitHub Releases.
+
+## Releases
+- Latest: https://github.com/brunobenchimol/cog-audit/releases/latest/download
+- Pinned: https://github.com/brunobenchimol/cog-audit/releases/download/v<VERSION>
+- Checksums: SHA256SUMS.txt (MANDATORY verification before executing or extracting)
+
+## Asset Matrix
+| OS / Arch | Standalone Binary | Flat Skill Archive |
+| :--- | :--- | :--- |
+| windows-x64 | cog-audit-windows-x64.exe | cog-audit-skill-windows-x64.zip |
+| linux-x64 | cog-audit-linux-x64 | cog-audit-skill-linux-x64.tar.gz |
+| darwin-arm64 | cog-audit-darwin-arm64 | cog-audit-skill-darwin-arm64.tar.gz |
+| darwin-x64 | cog-audit-darwin-x64 | cog-audit-skill-darwin-x64.tar.gz |
+
+Bootstrappers: install.ps1 (Windows PowerShell), install.sh (Linux/macOS/WSL).
+
+## Agent Install Steps (Ask User Confirmation First)
+1. Detect host OS/arch and pick matching binary from matrix above.
+2. Ask explicit user confirmation before downloading from GitHub Releases.
+3. Download SHA256SUMS.txt + binary into a temp directory.
+4. Verify SHA-256 matches SHA256SUMS.txt exactly (abort on mismatch).
+5. Run `<temp-bin> install --scope repo|global --ide antigravity|claude|all [--track-skill|--no-gitignore]`.
+   - Windows: `& .\install.ps1 -Scope repo -Ide antigravity`
+   - POSIX/WSL: `bash install.sh --scope repo --ide antigravity`
+
+## Install Paths & Inner `.gitignore`
+- Repo: `<repo>/.agents/skills/cog-audit` (Antigravity), `<repo>/.claude/skills/cog-audit` (Claude Code)
+- Global: `~/.gemini/antigravity/skills/cog-audit`, `~/.claude/skills/cog-audit`
+- Never edits `<repo>/.gitignore` or `.git/info/exclude`; writes inner `.gitignore` inside skill dir:
+  - Default: `*` (invisible in `git status`)
+  - `--track-skill`: `bin/` (track `SKILL.md` + `VERSION`, keep binary untracked)
+  - `--no-gitignore`: omit inner `.gitignore`

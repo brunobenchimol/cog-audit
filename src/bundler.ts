@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Skeleton } from "./collector.ts";
 import { toWslWindowsPath } from "./config.ts";
+import { getEmbeddedAsset } from "./embedded_assets.ts";
 import {
   PayloadExtractionError,
   computeSnapshotDiff,
@@ -180,7 +181,15 @@ function resolveTargetHtmlPath(skeletonPath: string, outPath?: string): string {
 }
 
 function readUiAsset(uiDir: string, relPath: string): string {
-  const fullPath = path.join(uiDir, relPath);
+  const posixRel = relPath
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "");
+  const embedded = getEmbeddedAsset(`ui/${posixRel}`);
+  if (embedded !== null) {
+    return embedded;
+  }
+  const fullPath = path.join(uiDir, posixRel);
   try {
     return fs.readFileSync(fullPath, "utf8");
   } catch (err) {
@@ -261,7 +270,7 @@ export function bundleAuditHtml(options: BundleOptions): BundleResult {
   const uiDir = resolveUiDir();
   const template = readUiAsset(uiDir, "template.html");
   const css = readUiAsset(uiDir, "styles.css");
-  const cytoscapeJs = readUiAsset(uiDir, path.join("vendor", "cytoscape.min.js"));
+  const cytoscapeJs = readUiAsset(uiDir, "vendor/cytoscape.min.js");
   const panelsJs = readUiAsset(uiDir, "panels.js");
   const diffExportJs = readUiAsset(uiDir, "diff_export.js");
   const tooltipJs = readUiAsset(uiDir, "tooltip.js");

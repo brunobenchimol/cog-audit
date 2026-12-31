@@ -22,6 +22,21 @@ function normalizePosix(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "");
 }
 
+const SELF_SKILL_DIR_RE =
+  /(?:^|\/)(?:\.agents|\.agent|\.claude|\.gemini)\/skills\/cog-audit(?:\/|$)/i;
+
+/**
+ * True when `relPosix` points to or inside an installed `cog-audit` skill
+ * directory under `.agents`, `.agent`, `.claude`, or `.gemini`.
+ */
+export function isSelfSkillPath(relPosix: string): boolean {
+  const norm = normalizePosix(relPosix);
+  if (!norm) {
+    return false;
+  }
+  return SELF_SKILL_DIR_RE.test(norm);
+}
+
 function getBaseName(relPosix: string): string {
   const idx = relPosix.lastIndexOf("/");
   return idx >= 0 ? relPosix.slice(idx + 1) : relPosix;
@@ -46,6 +61,9 @@ export function isHardBlocked(relPosix: string, isDir: boolean): boolean {
   if (!norm) {
     return false;
   }
+  if (isSelfSkillPath(norm)) {
+    return true;
+  }
   const segments = norm.split("/");
   const checkSegments = isDir ? segments : segments.slice(0, -1);
   for (const seg of checkSegments) {
@@ -68,13 +86,15 @@ export function isWithinRepoRoot(
 ): boolean {
   const resolvedRoot = path.resolve(canonicalRepoRoot);
   const resolvedTarget = path.resolve(candidatePath);
-  if (resolvedTarget === resolvedRoot) {
+  const cmpRoot =
+    process.platform === "win32" ? resolvedRoot.toLowerCase() : resolvedRoot;
+  const cmpTarget =
+    process.platform === "win32" ? resolvedTarget.toLowerCase() : resolvedTarget;
+  if (cmpTarget === cmpRoot) {
     return true;
   }
-  const prefix = resolvedRoot.endsWith(path.sep)
-    ? resolvedRoot
-    : `${resolvedRoot}${path.sep}`;
-  return resolvedTarget.startsWith(prefix);
+  const prefix = cmpRoot.endsWith(path.sep) ? cmpRoot : `${cmpRoot}${path.sep}`;
+  return cmpTarget.startsWith(prefix);
 }
 
 /**

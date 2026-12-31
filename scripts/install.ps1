@@ -1,0 +1,108 @@
+<#
+.SYNOPSIS
+  Thin GitHub Release bootstrapper for cog-audit on Windows.
+  Verifies SHA256SUMS.txt before executing the downloaded binary, then delegates
+  placement and inner .gitignore creation to `cog-audit install`.
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet("repo", "global")]
+  [string]$Scope = "repo",
+
+  [ValidateSet("antigravity", "claude", "all")]
+  [string]$Ide = "all",
+
+  [string]$Version = "latest",
+
+  [string]$Repo = "",
+
+  [switch]$TrackSkill,
+
+  [switch]$NoGitignore
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+# Ensure TLS 1.2 is enabled on Windows PowerShell 5.1.
+if ($PSVersionTable.PSEdition -ne "Core") {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+}
+
+if ($TrackSkill -and $NoGitignore) {
+  throw "Parameters -TrackSkill and -NoGitignore are mutually exclusive."
+}
+if ($Scope -eq "global" -and -not [string]::IsNullOrWhiteSpace($Repo)) {
+  throw "Parameter -Repo cannot be combined with -Scope global."
+}
+
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq "AMD64" -or [Environment]::Is64BitOperatingSystem) {
+  "x64"
+} else {
+  throw "Unsupported Windows architecture '$($env:PROCESSOR_ARCHITECTURE)'. Only windows-x64 is published."
+}
+$binaryName = "cog-audit-windows-$arch.exe"
+$repoSlug = "brunobenchimol/cog-audit"
+
+if ($Version -eq "latest") {
+  $baseUrl = "https://github.com/$repoSlug/releases/latest/download"
+} else {
+  $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
+  if ($tag -notmatch "^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$") {
+    throw "Invalid version '$Version'. Expected 'latest' or semver 'vX.Y.Z'."
+  }
+  $baseUrl = "https://github.com/$repoSlug/releases/download/$tag"
+}
+
+$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cog-audit-install-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempDir | Out-Null
+
+try {
+  $sumsPath = Join-Path $tempDir "SHA256SUMS.txt"
+  $binPath = Join-Path $tempDir $binaryName
+
+  Write-Host "Downloading SHA256SUMS.txt from $baseUrl..."
+  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/SHA256SUMS.txt" -OutFile $sumsPath
+
+  Write-Host "Downloading $binaryName..."
+  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$binaryName" -OutFile $binPath
+
+  $expectedHash = $null
+  foreach ($line in Get-Content -Path $sumsPath) {
+    if ($line -match "^([0-9a-fA-F]{64})\s+\*?(.+)$") {
+      if ($Matches[2].Trim() -eq $binaryName) {
+        $expectedHash = $Matches[1].ToLowerInvariant()
+        break
+      }
+    }
+  }
+  if (-not $expectedHash) {
+    throw "Checksum entry for '$binaryName' not found in SHA256SUMS.txt."
+  }
+
+  $actualHash = (Get-FileHash -Algorithm SHA256 -Path $binPath).Hash.ToLowerInvariant()
+  if ($actualHash -ne $expectedHash) {
+    throw "SHA-256 verification failed for '$binaryName'. Expected $expectedHash, got $actualHash."
+  }
+  Write-Host "SHA-256 verified ($actualHash)."
+
+  $installArgs = @("install", "--scope", $Scope, "--ide", $Ide)
+  if (-not [string]::IsNullOrWhiteSpace($Repo)) {
+    $installArgs += @("--repo", $Repo)
+  }
+  if ($TrackSkill) {
+    $installArgs += "--track-skill"
+  }
+  if ($NoGitignore) {
+    $installArgs += "--no-gitignore"
+  }
+
+  & $binPath @installArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "cog-audit install failed with exit code $LASTEXITCODE."
+  }
+} finally {
+  if (Test-Path $tempDir) {
+    Remove-Item -Path $tempDir -Recurse -Force
+  }
+}

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { getEmbeddedAsset } from "./embedded_assets.ts";
 import {
   type ProfileConfig,
   type ValidationDiagnostic,
@@ -11,6 +12,15 @@ import {
 export const COG_AUDIT_VERSION = "0.1.0";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
+
+/**
+ * Returns the active CLI version (embedded `VERSION` when compiled, falling
+ * back to `COG_AUDIT_VERSION` in dev source mode).
+ */
+export function getCliVersion(): string {
+  const embedded = getEmbeddedAsset("VERSION")?.trim();
+  return embedded && embedded.length > 0 ? embedded : COG_AUDIT_VERSION;
+}
 
 /**
  * Sanitizes an arbitrary profile or repository name into a slug matching
@@ -92,7 +102,7 @@ export function toWslWindowsPath(posixPath: string): string | undefined {
 
 export function toPosixRelative(absPath: string, repoRoot: string): string {
   const rel = path.relative(repoRoot, absPath);
-  return rel.split(path.sep).join("/");
+  return rel.split(path.sep).join("/").replace(/\\/g, "/");
 }
 
 export interface GitMetadata {

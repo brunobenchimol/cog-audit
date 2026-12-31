@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { BundleError, bundleAuditHtml, loadSkeletonFile } from "./bundler.ts";
-import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, HELP_TEXT, getSingleFlag, parseFlags } from "./cli_args.ts";
+import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, getHelpText, getSingleFlag, parseFlags } from "./cli_args.ts";
 import { loadProfile } from "./config.ts";
 import { groundAndMerge } from "./grounding.ts";
+import { type InstallIde, type InstallScope, installSkill } from "./install.ts";
 import { loadDelta } from "./schema_delta.ts";
 import type { ValidationDiagnostic } from "./schema_profile.ts";
 
@@ -92,7 +93,7 @@ export function runValidate(args: string[]): number {
     console.error(`Error: ${error ?? "Invalid arguments."}`);
     return EXIT_USAGE;
   }
-  if (parsed.booleans.has("--help")) { console.log(HELP_TEXT); return EXIT_OK; }
+  if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
 
   const wantsJson = parsed.booleans.has("--json");
   const profileFlag = getSingleFlag(parsed, "--profile");
@@ -148,7 +149,7 @@ export function runBundle(args: string[]): number {
     console.error(`Error: ${error ?? "Invalid arguments."}`);
     return EXIT_USAGE;
   }
-  if (parsed.booleans.has("--help")) { console.log(HELP_TEXT); return EXIT_OK; }
+  if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
 
   const wantsJson = parsed.booleans.has("--json");
   const skeletonFlag = getSingleFlag(parsed, "--skeleton");
@@ -222,6 +223,78 @@ export function runBundle(args: string[]): number {
       }
       return EXIT_FATAL;
     }
+    printError(err instanceof Error ? err.message : String(err), wantsJson);
+    return EXIT_FATAL;
+  }
+}
+
+export function runInstall(args: string[]): number {
+  const { parsed, error } = parseFlags(
+    args,
+    new Set(["--scope", "--repo", "--ide"]),
+    new Set(["--track-skill", "--no-gitignore", "--json", "--help"]),
+  );
+  if (error || !parsed) {
+    console.error(`Error: ${error ?? "Invalid arguments."}`);
+    return EXIT_USAGE;
+  }
+  if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
+
+  const wantsJson = parsed.booleans.has("--json");
+  const scopeFlag = getSingleFlag(parsed, "--scope");
+  const repoFlag = getSingleFlag(parsed, "--repo");
+  const ideFlag = getSingleFlag(parsed, "--ide");
+  for (const f of [scopeFlag, repoFlag, ideFlag]) {
+    if (f.error) { console.error(`Error: ${f.error}`); return EXIT_USAGE; }
+  }
+
+  const rawScope = scopeFlag.value ?? "repo";
+  if (rawScope !== "repo" && rawScope !== "global") {
+    console.error(`Error: Flag '--scope' must be 'repo' or 'global', received '${rawScope}'.`);
+    return EXIT_USAGE;
+  }
+  const scope: InstallScope = rawScope;
+
+  if (scope === "global" && repoFlag.value !== undefined) {
+    console.error("Error: Flag '--repo' cannot be used with '--scope global'.");
+    return EXIT_USAGE;
+  }
+
+  const rawIde = ideFlag.value ?? "all";
+  if (rawIde !== "antigravity" && rawIde !== "claude" && rawIde !== "all") {
+    console.error(`Error: Flag '--ide' must be 'antigravity', 'claude', or 'all', received '${rawIde}'.`);
+    return EXIT_USAGE;
+  }
+  const ide: InstallIde = rawIde;
+
+  const trackSkill = parsed.booleans.has("--track-skill");
+  const noGitignore = parsed.booleans.has("--no-gitignore");
+  if (trackSkill && noGitignore) {
+    console.error("Error: Flags '--track-skill' and '--no-gitignore' are mutually exclusive.");
+    return EXIT_USAGE;
+  }
+
+  try {
+    const result = installSkill({
+      scope,
+      repoRoot: repoFlag.value,
+      ide,
+      trackSkill,
+      noGitignore,
+    });
+    if (wantsJson) {
+      console.log(JSON.stringify({ ok: true, command: "install", ...result }, null, 2));
+    } else {
+      console.log(`Install complete (v${result.version}, mode: ${result.mode}, scope: ${result.scope}, gitignore: ${result.gitignore_mode}):`);
+      for (const entry of result.installed_dirs) {
+        const binInfo = entry.binary_path ? ` | bin: ${entry.binary_path}` : "";
+        const giInfo = entry.gitignore_path ? ` | .gitignore: ${result.gitignore_mode}` : " | .gitignore: skipped";
+        console.log(`  [${entry.ide}] ${entry.path}${binInfo}${giInfo}`);
+      }
+      if (result.note) console.log(`Note: ${result.note}`);
+    }
+    return EXIT_OK;
+  } catch (err) {
     printError(err instanceof Error ? err.message : String(err), wantsJson);
     return EXIT_FATAL;
   }

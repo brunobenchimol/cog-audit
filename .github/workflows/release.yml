@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Typecheck & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit tests
+        run: bun test
+
+  release:
+    name: Build Binaries & Publish Release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compile standalone binaries and Mode 3 skill archives
+        run: bun run scripts/build_release.ts --target all
+
+      - name: Copy bootstrappers and finalize SHA256SUMS.txt
+        shell: bash
+        run: |
+          cp scripts/install.ps1 dist/install.ps1
+          cp scripts/install.sh dist/install.sh
+          chmod +x dist/install.sh
+          (cd dist && sha256sum cog-audit-* install.ps1 install.sh | sort -k2 > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/cog-audit-windows-x64.exe
+            dist/cog-audit-linux-x64
+            dist/cog-audit-darwin-arm64
+            dist/cog-audit-darwin-x64
+            dist/cog-audit-skill-windows-x64.zip
+            dist/cog-audit-skill-linux-x64.tar.gz
+            dist/cog-audit-skill-darwin-arm64.tar.gz
+            dist/cog-audit-skill-darwin-x64.tar.gz
+            dist/install.ps1
+            dist/install.sh
+            dist/SHA256SUMS.txt

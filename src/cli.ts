@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, HELP_TEXT, getSingleFlag, parseFlags } from "./cli_args.ts";
-import { printError, runBundle, runValidate } from "./cli_handlers.ts";
+import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, getHelpText, getSingleFlag, parseFlags } from "./cli_args.ts";
+import { printError, runBundle, runInstall, runValidate } from "./cli_handlers.ts";
 import { ProfileLoadError, collectRepository } from "./collector.ts";
-import { toWslWindowsPath } from "./config.ts";
+import { getCliVersion, toWslWindowsPath } from "./config.ts";
 import { discoverRepository } from "./discover.ts";
 import { DEFAULT_MAX_DEPTH } from "./presets/agentic_patterns.ts";
 
@@ -18,7 +18,7 @@ function runDiscover(args: string[]): number {
     console.error(`Error: ${error ?? "Invalid arguments."}`);
     return EXIT_USAGE;
   }
-  if (parsed.booleans.has("--help")) { console.log(HELP_TEXT); return EXIT_OK; }
+  if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
 
   const wantsJson = parsed.booleans.has("--json");
   const repoFlag = getSingleFlag(parsed, "--repo");
@@ -93,7 +93,7 @@ function runCollect(args: string[]): number {
     console.error(`Error: ${error ?? "Invalid arguments."}`);
     return EXIT_USAGE;
   }
-  if (parsed.booleans.has("--help")) { console.log(HELP_TEXT); return EXIT_OK; }
+  if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
 
   const wantsJson = parsed.booleans.has("--json");
   const repoFlag = getSingleFlag(parsed, "--repo");
@@ -167,9 +167,13 @@ function runCollect(args: string[]): number {
   }
 }
 
-function main(argv: string[]): number {
+export function runCli(argv: string[]): number {
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
-    console.log(HELP_TEXT);
+    console.log(getHelpText());
+    return EXIT_OK;
+  }
+  if (argv[0] === "--version" || argv[0] === "-v") {
+    console.log(getCliVersion());
     return EXIT_OK;
   }
   const [subcommand, ...rest] = argv;
@@ -177,8 +181,11 @@ function main(argv: string[]): number {
   if (subcommand === "collect") return runCollect(rest);
   if (subcommand === "validate") return runValidate(rest);
   if (subcommand === "bundle") return runBundle(rest);
+  if (subcommand === "install") return runInstall(rest);
   console.error(`Error: Unknown subcommand '${subcommand}'. Run 'cog-audit --help' for usage.`);
   return EXIT_USAGE;
 }
 
-process.exit(main(process.argv.slice(2)));
+if (import.meta.main) {
+  process.exit(runCli(process.argv.slice(2)));
+}

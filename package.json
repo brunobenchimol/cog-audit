@@ -9,7 +9,9 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:binary": "bun run scripts/build_release.ts --target current",
+    "build:release": "bun run scripts/build_release.ts --target all"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

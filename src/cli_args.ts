@@ -1,10 +1,11 @@
-import { COG_AUDIT_VERSION } from "./config.ts";
+import { getCliVersion } from "./config.ts";
 
 export const EXIT_OK = 0;
 export const EXIT_FATAL = 1;
 export const EXIT_USAGE = 2;
 
-export const HELP_TEXT = `cog-audit v${COG_AUDIT_VERSION} — Offline cognitive architecture auditor
+export function getHelpText(): string {
+  return `cog-audit v${getCliVersion()} — Offline cognitive architecture auditor
 
 Usage:
   cog-audit discover --repo <dir> [--path <subpath>...] [--max-depth <int>] [--out <dir>] [--json]
@@ -12,6 +13,8 @@ Usage:
   cog-audit validate --profile <path> [--json]
   cog-audit validate --delta <path> --skeleton <path> [--repo <dir>] [--json]
   cog-audit bundle   --skeleton <path> --delta <path> [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]
+  cog-audit install  [--scope repo|global] [--repo <dir>] [--ide antigravity|claude|all] [--track-skill | --no-gitignore] [--json]
+  cog-audit --version | -v
   cog-audit --help
 
 Subcommands:
@@ -19,12 +22,14 @@ Subcommands:
   collect    Run Stage 1 deterministic collection, reference extraction, and corpus packing.
   validate   Validate a .cog-audit.json profile or a Stage 2 delta.json (with Tier 1/2 grounding).
   bundle     Ground, diff (optional), and assemble a single-file offline cog-audit.html viewer.
+  install    Install SKILL.md, VERSION, inner .gitignore, and compiled binary (100% offline).
 
 Exit codes:
   0  Command succeeded
   1  Fatal validation, schema, filesystem, or I/O error
   2  Invalid CLI arguments or missing required flags
 `;
+}
 
 export interface ParsedArgs {
   flags: Map<string, string[]>;

@@ -343,5 +343,153 @@ describe("computeSnapshotDiff", () => {
     expect(diff.edges_removed.map((e) => `${e.origin}|${e.source}|${e.relation}|${e.target}`)).toEqual([
       "structural|persona:worker_a|depends_on|persona:worker_b",
     ]);
+    expect(diff.likely_ongoing).toEqual([]);
+  });
+});
+
+function makeFinding(
+  id: string,
+  source: "deterministic" | "cognitive",
+  category: string,
+  severity: "critical" | "high" | "medium" | "low",
+  topicKey: string,
+  nodeIds: string[],
+) {
+  return {
+    id,
+    fingerprint: computeFindingFingerprint(source, category, nodeIds, topicKey),
+    source,
+    category,
+    severity,
+    topic_key: topicKey,
+    title: `Finding ${id}`,
+    summary: `Summary for ${id}.`,
+    node_ids: nodeIds,
+    read_only_warning: false,
+    evidence: [
+      {
+        path: "core/worker_a.md",
+        line_start: 1,
+        line_end: 1,
+        quote: "Sample quote",
+        grounding_status: "verified" as const,
+        original_lines: null,
+      },
+    ],
+    recommendation: "Adjust the affected rule.",
+  };
+}
+
+describe("likely_ongoing 1-to-N cognitive matching", () => {
+  test("keeps exact fingerprint matches in persistent[] and never in likely_ongoing[]", () => {
+    const f = makeFinding("F-001", "cognitive", "drift", "medium", "exact_topic", ["persona:worker_a"]);
+    const diff = computeSnapshotDiff(
+      makePayload({ findings: [f] }),
+      makePayload({ findings: [{ ...f, id: "F-009" }] }),
+    );
+    expect(diff.persistent).toHaveLength(1);
+    expect(diff.likely_ongoing).toEqual([]);
+    expect(diff.resolved).toEqual([]);
+    expect(diff.new).toEqual([]);
+  });
+
+  test("pairs 1-to-1 renamed cognitive findings (Jaccard >= 0.5) and tracks severity_changed", () => {
+    const prevF = makeFinding(
+      "F-001",
+      "cognitive",
+      "contradiction",
+      "medium",
+      "old_conflict_name",
+      ["persona:worker_a", "persona:worker_b"],
+    );
+    const currF = makeFinding(
+      "F-003",
+      "cognitive",
+      "contradiction",
+      "high",
+      "renamed_conflict_slug",
+      ["persona:worker_a", "persona:worker_b", "persona:worker_c"],
+    );
+    const diff = computeSnapshotDiff(
+      makePayload({ findings: [prevF] }),
+      makePayload({ findings: [currF] }),
+    );
+    expect(diff.resolved).toEqual([]);
+    expect(diff.new).toEqual([]);
+    expect(diff.likely_ongoing).toHaveLength(1);
+    expect(diff.likely_ongoing?.[0]).toMatchObject({
+      match_kind: "renamed",
+      max_jaccard: 0.67,
+      severity_changed: true,
+    });
+    expect(diff.likely_ongoing?.[0]?.previous.id).toBe("F-001");
+    expect(diff.likely_ongoing?.[0]?.current.map((c) => c.id)).toEqual(["F-003"]);
+  });
+
+  test("pairs 1-to-2 split cognitive findings into a single split entry and removes all claimed cards", () => {
+    const prevBroad = makeFinding(
+      "F-002",
+      "cognitive",
+      "quarantine_violation",
+      "high",
+      "handoff_quarantine_leak",
+      ["node:a", "node:b", "node:c"],
+    );
+    const currPart1 = makeFinding(
+      "F-004",
+      "cognitive",
+      "quarantine_violation",
+      "high",
+      "worker_ab_issue",
+      ["node:a", "node:b"],
+    );
+    const currPart2 = makeFinding(
+      "F-005",
+      "cognitive",
+      "quarantine_violation",
+      "medium",
+      "quarantine_stage_c",
+      ["node:c"],
+    );
+    const prev = makePayload({ findings: [prevBroad] });
+    const diff = computeSnapshotDiff(prev, makePayload({ findings: [currPart1, currPart2] }));
+
+    expect(diff.resolved).toEqual([]);
+    expect(diff.new).toEqual([]);
+    expect(diff.likely_ongoing).toHaveLength(1);
+    const match = diff.likely_ongoing?.[0]!;
+    expect(match.match_kind).toBe("split");
+    expect(match.max_jaccard).toBe(0.67);
+    expect(match.severity_changed).toBe(true);
+    expect(match.current.map((c) => c.id)).toEqual(["F-004", "F-005"]);
+    expect(diff.resolved.length + (diff.likely_ongoing?.length ?? 0) + diff.persistent.length).toBe(prev.findings.length);
+  });
+
+  test("prevents false positives for unrelated findings sharing only 1 anchor node, stopwords, different category, or deterministic source", () => {
+    const prevAnchor = makeFinding("F-001", "cognitive", "drift", "low", "alpha_rule_spec", ["architecture_rule:agents", "persona:x"]);
+    const currAnchor = makeFinding("F-002", "cognitive", "drift", "low", "beta_rule_file", ["architecture_rule:agents", "persona:y"]);
+    const prevSubsetStopword = makeFinding("F-003", "cognitive", "drift", "low", "gamma_rule_check", ["architecture_rule:governance"]);
+    const currSubsetStopword = makeFinding("F-004", "cognitive", "drift", "low", "delta_rule_sync", ["architecture_rule:governance", "persona:z", "persona:w"]);
+    const prevCat = makeFinding("F-005", "cognitive", "overlap", "medium", "shared_topic_name", ["persona:m"]);
+    const currCat = makeFinding("F-006", "cognitive", "drift", "medium", "shared_topic_name", ["persona:m"]);
+    const prevDet = makeFinding("D-001", "deterministic", "broken_link", "high", "missing_target_a", ["persona:d"]);
+    const currDet = makeFinding("D-002", "deterministic", "broken_link", "high", "missing_target_b", ["persona:d"]);
+
+    const diff = computeSnapshotDiff(
+      makePayload({ findings: [prevAnchor, prevSubsetStopword, prevCat, prevDet] }),
+      makePayload({ findings: [currAnchor, currSubsetStopword, currCat, currDet] }),
+    );
+    expect(diff.likely_ongoing).toEqual([]);
+    expect(diff.resolved).toHaveLength(4);
+    expect(diff.new).toHaveLength(4);
+  });
+
+  test("diffs legacy v0.1.0/v0.1.1 baselines missing commit_subject and git_tag cleanly", () => {
+    const legacy = makePayload();
+    delete (legacy.meta as Record<string, unknown>).commit_subject;
+    delete (legacy.meta as Record<string, unknown>).git_tag;
+    const diff = computeSnapshotDiff(legacy, makePayload());
+    expect(diff.baseline_meta.commit_subject).toBeNull();
+    expect(diff.baseline_meta.git_tag).toBeNull();
   });
 });

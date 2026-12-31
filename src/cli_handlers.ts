@@ -183,6 +183,7 @@ export function runBundle(args: string[]): number {
           resolved: payload.diff.resolved.length,
           new: payload.diff.new.length,
           persistent: payload.diff.persistent.length,
+          likely_ongoing: payload.diff.likely_ongoing?.length ?? 0,
           nodes_added: payload.diff.nodes_added.length,
           nodes_removed: payload.diff.nodes_removed.length,
           node_metric_deltas: payload.diff.node_metric_deltas.length,
@@ -210,7 +211,7 @@ export function runBundle(args: string[]): number {
       const c = payload.meta.counts;
       console.log(`Findings: critical=${c.critical} high=${c.high} medium=${c.medium} low=${c.low} (det=${c.deterministic}, cog=${c.cognitive})`);
       if (diffSummary) {
-        console.log(`Diff: +${diffSummary.new} new | ${diffSummary.resolved} resolved | ${diffSummary.persistent} persistent`);
+        console.log(`Diff: +${diffSummary.new} new | ${diffSummary.resolved} resolved | ${diffSummary.persistent} persistent | ${diffSummary.likely_ongoing} likely_ongoing`);
       }
     }
     return EXIT_OK;

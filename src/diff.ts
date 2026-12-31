@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
+import { partitionLikelyOngoing, type LikelyOngoingMatch } from "./diff_matching.ts";
 import type { BundleEdge, BundleFinding, BundleNode, BundlePayload } from "./grounding.ts";
 import type { Severity } from "./schema_profile.ts";
+
+export type { LikelyOngoingMatch } from "./diff_matching.ts";
 
 /**
  * Deterministic finding fingerprint & snapshot diff engine (Stage 3b).
@@ -68,6 +71,7 @@ export interface SnapshotDiff {
   resolved: DiffFindingSummary[];
   new: DiffFindingSummary[];
   persistent: DiffPersistentFinding[];
+  likely_ongoing?: LikelyOngoingMatch[];
   nodes_added: DiffNodeSummary[];
   nodes_removed: DiffNodeSummary[];
   node_metric_deltas: DiffNodeMetricDelta[];
@@ -244,8 +248,7 @@ export function computeSnapshotDiff(
     }
   }
 
-  resolved.sort((a, b) => cmpLex(a.fingerprint, b.fingerprint));
-  added.sort((a, b) => cmpLex(a.fingerprint, b.fingerprint));
+  const partitioned = partitionLikelyOngoing(resolved, added);
   persistent.sort((a, b) => cmpLex(a.fingerprint, b.fingerprint));
 
   const prevNodes = new Map<string, BundleNode>();
@@ -317,9 +320,10 @@ export function computeSnapshotDiff(
       git_tag: prevPayload.meta.git_tag ?? null,
       generated_at: prevPayload.meta.generated_at,
     },
-    resolved,
-    new: added,
+    resolved: partitioned.resolved,
+    new: partitioned.new,
     persistent,
+    likely_ongoing: partitioned.likely_ongoing,
     nodes_added: nodesAdded,
     nodes_removed: nodesRemoved,
     node_metric_deltas: nodeMetricDeltas,

@@ -2,7 +2,7 @@
 
 - **Spec ID:** `002`
 - **Status:** Approved
-- **Target Version:** `v0.1.0`
+- **Target Version:** `v0.1.1`
 - **Date:** 2026-12-30
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-005, ADR-006, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
@@ -75,6 +75,7 @@ Trigger Pass 1 ONLY if `--profile <path>` was not provided AND `<repo>/.cog-audi
 3. **Selective Subtree Inspection (Optional):** If `truncated_dirs[]` lists a directory referenced by root documentation or likely to hold instructions/specs (e.g., a deep `docs/` or `prompts/` folder), run `cog-audit discover --repo "<target_repo>" --path "<dir>" --json` to inspect it before proposing the profile. NEVER inspect directories listed in `possible_data_dirs[]` unless the user explicitly confirms they are safe non-sensitive instruction folders.
 4. **Draft Profile Strictly Per Spec 001 Schema A:**
    - Construct a valid `.cog-audit.json` object obeying `additionalProperties: false` (allowed top-level keys ONLY: `schema_version`, `profile_name`, `output_dir`, `report_lang`, `anchors`, `include`, `exclude`, `read_only`, `node_types`, `context_groups`, `budgets`, `forbidden_patterns`, `corpus_packing`).
+   - Always set a portable `output_dir: "{tmp}/cog-audit/<profile_slug>"` (never host-absolute paths).
    - Add all flagged `possible_data_dirs[]` and obvious non-cognitive/archive files (changelogs, historical roadmaps, test suites) to `exclude`.
    - Identify synced/generated specs for `read_only`.
    - Group bootstrap/always-loaded files under `context_groups` with `"mode": "co_loaded"`, and isolated worker personas (if present) under `"mode": "mutually_exclusive"`.
@@ -94,7 +95,8 @@ Trigger Pass 1 ONLY if `--profile <path>` was not provided AND `<repo>/.cog-audi
 ### 4.2 Pass 2 — Three-Stage Cognitive Audit (Standard Run)
 
 #### Step 1: Deterministic Collection (`cog-audit collect`)
-Run Stage 1 with zero LLM tokens:
+1. **Zero-Network Version Skew Check:** If a sibling `<skill_dir>/VERSION` file exists, compare `<CLI> --version` against its trimmed contents. Warn the user if the binary and `SKILL.md` versions diverge (zero network calls).
+2. Run Stage 1 with zero LLM tokens:
 ```bash
 cog-audit collect --repo "<target_repo>" [--profile "<profile_path>"] [--report-lang "<lang>"] --json
 ```
@@ -112,11 +114,17 @@ Capture the paths printed by stdout: `skeleton_path`, `output_dir`, and `chunks[
    - Do NOT skip chunks and do NOT issue 40+ individual `Read` calls against the raw target repository.
 
 #### Step 3: Structured Semantic Analysis (6-Point Multi-Agent Checklist)
-Evaluate the full corpus holistically against the declared `anchors` and `architecture_rule` nodes across six analytical dimensions:
+Evaluate the full corpus holistically against the declared `anchors` and `architecture_rule` nodes across six analytical dimensions, applying **Control-Flow & Temporal Phase Gating** before emitting high-severity defects:
+
+- **Control-Flow & Temporal Phase Gating (Added in `v0.1.1`):**
+  - Before emitting `write_conflict`: verify whether the involved actors can run concurrently / in parallel fan-out or without guaranteed sequential ordering inside the same mode or branch. Strictly sequential phases MUST NOT be flagged as `write_conflict` (evaluate `quarantine_violation` only if residual state from Phase A demonstrably contaminates Phase B isolation within the same mode/branch).
+  - Before emitting `contradiction` at `high`/`critical` (or `quarantine_violation` where rules appear to conflict): check for conditional mode, phase, or turn gating (`if/else`, Turn 1 vs. Turn N, Mode A vs. Mode B) that renders the rules mutually disjoint at runtime. When only a formal cross-reference is missing in the parent document, classify as `low`/`medium` (`drift` or low `contradiction`), never `high`/`critical`.
+  - Detect **genuine unconditional circular loading/delegation loops** (A unconditionally requires loading or invoking B, and B unconditionally loops back to A without a stop condition) and report them under the existing `contradiction` category enum to preserve `schema_version: 1` compatibility. Never flag ordinary hypertext cross-references or prohibition clauses.
 
 1. **Constitutional & Cross-File Contradictions (`contradicts` → `contradiction`):**
-   - Two instructions prescribe incompatible behaviors, precedence rules, output paths, or constraints without an explicit override clause.
+   - Two instructions prescribe incompatible behaviors, precedence rules, output paths, or constraints without an explicit override or runtime mode/phase gating clause.
    - A skill, playbook, or persona violates an invariant declared in an anchor or ADR.
+   - Genuine unconditional circular loading/delegation loops without a termination condition.
 2. **Quarantine & Reachability Violations (`quarantined_from` → `quarantine_violation` | `unreachable_rule`):**
    - **Leak (`quarantine_violation`):** An agent or persona is instructed to read a file or artifact that an architecture rule or quarantine boundary forbids it from accessing.
    - **Trapped Rule (`unreachable_rule`):** A mandatory rule, output schema, or workflow step required by Agent A is documented *exclusively* inside a file quarantined/prohibited from Agent A.
@@ -141,7 +149,7 @@ Write `{output_dir}/delta.json` obeying **all** of these hard rules:
 3. **Exact `node_id` Fidelity:** Every ID in `semantic_edges[].source`, `semantic_edges[].target`, and `findings[].node_ids[]` MUST match either an existing `skeleton.nodes[].id` or an ID declared in `delta.virtual_nodes[]`.
 4. **Anchored Virtual Nodes Only:** Every entry in `virtual_nodes[]` MUST be referenced by at least one `semantic_edge` or `finding`. Do not invent decorative artifacts.
 5. **Verbatim Evidence & Exact Source Lines:**
-   - Every finding MUST include at least one `evidence` entry with exact relative `path` (from `skeleton.nodes[].path`), `line_start` / `line_end` copied directly from the `NNNN |` corpus prefix, and a short **verbatim** `quote` (copied character-for-character from those lines in the file's original language).
+   - Every finding MUST include at least one `evidence` entry with exact relative `path` (from `skeleton.nodes[].path`), `line_start` / `line_end` copied directly from the `NNNN |` corpus prefix, and a short **verbatim** `quote` (`<= 500` characters, copied character-for-character from those lines in the file's original language) to avoid Tier 1 schema retries.
 6. **Read-Only Guardrail:** Before writing `recommendation`, check whether any involved node has `read_only: true`. NEVER suggest editing a `read_only` file directly; instruct updating its upstream generator/source or updating the referencing non-readonly instruction file.
 7. **Stable `topic_key`:** Assign each finding a concise, language-independent English `snake_case` slug (`^[a-z0-9_]{3,64}$`, e.g., `orchestrator_spec_quarantine_conflict`) describing the underlying issue so `--compare` fingerprints stay stable across runs.
 8. **Signal-Over-Noise Discipline:** Prioritize real architectural defects (`critical`, `high`, `medium`). Do not pad `delta.json` with stylistic nitpicks, typo fixes, or speculative issues lacking concrete textual evidence.
@@ -172,6 +180,16 @@ Write `{output_dir}/delta.json` obeying **all** of these hard rules:
      - Diff summary (`Resolved | Persistent | New`) if `--compare` was supplied;
      - Top 3 highest-severity findings (1-line each);
      - Exact file path to `cog-audit.html` (including the Windows-accessible path on WSL) ready to open in a browser.
+
+---
+
+### 4.3 Explicit User-Triggered Upgrade Workflow (Added in `v0.1.1`)
+Run an upgrade **ONLY** when the user explicitly requests upgrading `cog-audit`:
+1. Fetch raw `https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt` directly (NEVER run `git clone`).
+2. Compare the local `<skill_dir>/VERSION` against the latest release version and ask explicit user confirmation before downloading any release asset.
+3. Download the matching `cog-audit-skill-<os>-<arch>` archive (or platform binary) and `SHA256SUMS.txt` into a temporary directory.
+4. Verify the SHA-256 checksum matches `SHA256SUMS.txt` exactly; abort immediately on mismatch.
+5. Atomically replace `<skill_dir>/SKILL.md`, `<skill_dir>/VERSION`, and `<skill_dir>/bin/cog-audit(.exe)` (`chmod +x` on POSIX), while **preserving any existing inner `<skill_dir>/.gitignore` untouched**.
 
 ---
 

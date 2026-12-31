@@ -2,7 +2,7 @@
 
 - **Spec ID:** `003`
 - **Status:** Implemented
-- **Target Version:** `v0.1.0`
+- **Target Version:** `v0.1.1`
 - **Date:** 2026-12-30
 - **Related ADRs:** ADR-006, ADR-007, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
@@ -19,7 +19,8 @@ This specification defines the complete user experience, visual grammar, interac
    - `ui/template.html` (`<= 500` lines) — Semantic layout shell & embedded `<script id="cog-audit-data" type="application/json">` mount.
    - `ui/styles.css` (`<= 500` lines) — Design tokens (Dark default + Light theme), split-pane layout, responsive components.
    - `ui/tooltip.js` (`<= 200` lines) — Viewport-clamped floating hover tooltips and inline node/group/edge legend explanations.
-   - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layouts, Blast Radius, PNG export.
+   - `ui/layouts.js` (`<= 500` lines, added in `v0.1.1`) — Dedicated deterministic graph layout engines (Lens 2 non-overlapping partitioned compound grid, Lens 4 concentric/radial-by-depth from anchors, and helper geometry).
+   - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layout dispatch, Blast Radius, PNG export.
    - `ui/panels.js` (`<= 500` lines) — Findings report, Node Inspector, Budgets & Inventory, bidirectional sync, `localStorage` triage.
    - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer, client-side `Compare HTML...` (`FileReader`), Markdown & JSON exporters.
    - `ui/vendor/cytoscape.min.js` — Vendored Cytoscape.js library (sole exception to the 500-line rule).
@@ -90,10 +91,10 @@ This specification defines the complete user experience, visual grammar, interac
 
 | Lens | Default? | Visible Nodes | Visible Edges | Primary Layout |
 | :--- | :---: | :--- | :--- | :--- |
-| **1. Risk** | **YES** | Only nodes with `health != "ok"` + anchored `gap_virtual` / `state_artifact` nodes + endpoints of risk edges | Only `origin === "semantic"` risk edges (`contradicts`, `overlaps`, `drifts_from`, `missing_coverage`, `quarantined_from`, `writes_conflict`) | `cose` / `breadthfirst` (compact) |
-| **2. Isolation & Context** | No | All concrete nodes in `context_groups` wrapped inside **Cytoscape Compound Parent Boxes** (`CO-LOADED` solid blue-border container vs. `MUTUALLY EXCLUSIVE` dashed slate container) + involved `state_artifact` nodes | `quarantined_from`, `overlaps`, `writes_conflict`, `contradicts` | `cose` (compound-aware) |
-| **3. Budget Heatmap** | No | All concrete nodes; node size scaled linearly between `28px` and `68px` by `bytes_crlf`; fill color mapped by `budget.utilization_pct` (`<70%` green, `70–84%` sky, `85–100%` amber, `>100%` crimson; `exempt` / no budget = neutral slate) | Subtle `depends_on` edges (`opacity: 0.25`) | `concentric` (sorted by utilization/bytes) |
-| **4. Full Topology** | No | All concrete and virtual nodes (filterable by hop depth from anchors: `All | Depth 1 | Depth 2 | Depth 3`) | All `structural` + `semantic` edges (with individual edge-type toggle chips) | `breadthfirst` (roots = anchors) |
+| **1. Risk** | **YES** | Only nodes with `health != "ok"` + anchored `gap_virtual` / `state_artifact` nodes + endpoints of risk edges; default filter includes **semantic risks + `high`/`critical` deterministic findings only**, with an opt-in checkbox toggle (`Include low/medium deterministic`) | Only `origin === "semantic"` risk edges (`contradicts`, `overlaps`, `drifts_from`, `missing_coverage`, `quarantined_from`, `writes_conflict`) | `cose` / `breadthfirst` (compact) |
+| **2. Isolation & Context** | No | All concrete nodes in `context_groups` wrapped inside **Cytoscape Compound Parent Boxes** (`CO-LOADED` solid blue-border container vs. `MUTUALLY EXCLUSIVE` dashed slate container) + involved `state_artifact` nodes | `quarantined_from`, `overlaps`, `writes_conflict`, `contradicts` | Non-overlapping partitioned compound grid (`ui/layouts.js`) |
+| **3. Budget Heatmap** | No | All concrete nodes; node size scaled linearly between `28px` and `68px` by `bytes_crlf`; fill color mapped by `budget.utilization_pct` (`<70%` green, `70–84%` sky, `85–100%` amber, `>100%` crimson). When no budget rules are configured, render a clean fallback banner and apply a raw-size (`bytes_crlf`) shading ramp | Background edges **hidden by default**; show incident neighborhood edges only on hover/select | `concentric` (sorted by utilization/bytes) |
+| **4. Full Topology** | No | All concrete and virtual nodes (filterable by hop depth from anchors: `All | Depth 1 | Depth 2 | Depth 3`) | All `structural` + `semantic` edges (with individual edge-type toggle chips); muted (`opacity <= 0.12`) until hover/select | Concentric/radial-by-depth from anchors (`ui/layouts.js`) |
 
 - **Zero-Risk Empty State (Lens 1):** If a repository has `0` risk nodes/edges, render a clean centered overlay inside the canvas: *"No cognitive risk edges detected in this snapshot."* with quick buttons to switch to **Full Topology** or **Budget Heatmap**.
 
@@ -132,8 +133,9 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 ## 5. Right Panel — 4 Synchronized Tabs (`ui/panels.js` & `ui/diff_export.js`)
 
 ### Tab 1: `Findings` (Interactive Audit Report)
+- **Quick-Focus Pills & Onboarding Hint (`v0.1.1`):** Compact one-click focus pills (`All` / `Cognitive High+` / `Deterministic`) alongside a subtle onboarding hint explaining bidirectional graph-to-finding sync.
 - **Filter Bar:** Multi-criteria inline filters for `Severity`, `Category`, `Origin (Deterministic / Cognitive)`, `Grounding (All / Auto-shifted / Unverified)`, `Triage Status`, and (when diff is active) `Diff Status (New / Persistent / Resolved)`. Includes a `Reset Filters` link and match count (`Showing X of Y`).
-- **Executive Summary Box:** Displays `meta.audit_summary` at top of the Findings tab.
+- **Collapsible Executive Summary Box (`v0.1.1`):** Displays `meta.audit_summary` collapsed to 3–4 lines by default with a `Show full summary` toggle.
 - **Finding Card Structure:**
   1. **Header Row:** Severity pill, Category tag, Origin badge (`Deterministic` vs `Cognitive`), Finding ID (`F-001` / `D-001`), optional Diff badge (`NEW` / `PERSISTENT`), and Grounding status pill (`Verified` / `Auto-shifted` / `[UNVERIFIED_EVIDENCE]`).
   2. **Title & Summary:** Clear prose in `report_lang`.
@@ -216,7 +218,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 
 ### Acceptance Criteria (Spec 003)
 Before Spec 003 moves from `Approved` to `Implemented`:
-1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `graph.js`, `panels.js`, `diff_export.js`) is **`<= 500` lines**.
+1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `layouts.js`, `graph.js`, `panels.js`, `diff_export.js`) is **`<= 500` lines**.
 2. Bundled `cog-audit.html` opens cleanly via `file://` with **zero console errors** and **zero network requests** in browser DevTools.
 3. All 4 lenses render cleanly on a 30–50 node graph (including compound clusters in Lens 2 and Budget Heatmap in Lens 3) without hub-node overlap in default Lens 1 (`Risk`).
 4. Bidirectional sync works in both directions (Finding ↔ Graph, Node Inspector ↔ Graph, Inventory Row ↔ Graph).

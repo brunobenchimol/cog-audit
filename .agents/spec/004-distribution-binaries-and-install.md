@@ -2,7 +2,7 @@
 
 - **Spec ID:** `004`
 - **Status:** Implemented
-- **Target Version:** `v0.1.0`
+- **Target Version:** `v0.1.1`
 - **Date:** 2026-12-31
 - **Related ADRs:** [ADR-008](../../docs/adr/ADR-008-runtime-packaging-and-language-policy.md), [ADR-009](../../docs/adr/ADR-009-standalone-binaries-and-agentic-install.md)
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md), [Spec 002](002-cognitive-audit-skill.md), [Spec 003](003-offline-html-viewer-ux.md)
@@ -43,7 +43,7 @@ This guarantees zero disk dependency on `ui/` inside standalone compiled binarie
 ### 2.3 `src/cli.ts` Entrypoint & `--version`
 - Export `runCli(argv: string[]): number` from `src/cli.ts`.
 - Auto-execute `process.exit(runCli(process.argv.slice(2)))` **only** when `import.meta.main` is `true`, allowing generated build wrappers to import `runCli` cleanly.
-- Support `--version` and `-v` at the top level (returning exit `0`), printing `getCliVersion()` — resolved from `getEmbeddedAsset("VERSION")?.trim()` when present, falling back to `COG_AUDIT_VERSION` (`"0.1.0"`).
+- Support `--version` and `-v` at the top level (returning exit `0`), printing `getCliVersion()` — resolved from `getEmbeddedAsset("VERSION")?.trim()` when present, falling back to `COG_AUDIT_VERSION` (`"0.1.1"`).
 
 ### 2.4 `scripts/build_release.ts`
 Located outside `src/` (`<= 500` lines), invoked via `bun run scripts/build_release.ts --target <target>`:
@@ -99,22 +99,23 @@ cog-audit install [--scope repo|global] [--repo <dir>] [--ide antigravity|claude
 ### 3.3 Inner `.gitignore` Semantics
 | Flags | Inner `<skill_dir>/.gitignore` Content | Git Behavior (`repo` scope) |
 | :--- | :--- | :--- |
-| *(default)* | `*\n` | Folder is invisible to `git status --porcelain`; `.gitignore` ignores itself. |
-| `--track-skill` | `bin/\n` | `SKILL.md`, `VERSION`, and `.gitignore` are trackable; `bin/` binary stays untracked. |
-| `--no-gitignore` | *(not created)* | All installed files remain visible to Git (useful for dotfiles or custom rules). |
+| *(fresh install, default)* | `*\n` | Folder is invisible to `git status --porcelain`; `.gitignore` ignores itself. |
+| *(reinstall/upgrade, existing `.gitignore`, no flag)* | *(preserved untouched)* | Existing user choice (e.g., `bin/` or custom rules) is kept intact; JSON reports `gitignore_status: "preserved"`. |
+| `--track-skill` | `bin/\n` | `SKILL.md`, `VERSION`, and `.gitignore` are trackable; `bin/` binary stays untracked (overrides existing `.gitignore`). |
+| `--no-gitignore` | *(not created; existing preserved)* | Omits creating inner `.gitignore` when absent (if upgrading without `--track-skill`, existing files are left untouched). |
 
 Invariant: `<target-repo>/.gitignore` and `<target-repo>/.git/info/exclude` are **never** opened for writing.
 
 ### 3.4 Compiled Binary Mode vs. Dev Source Mode
 - **Compiled Binary (`isCompiledBinary() === true`):**
   - Writes `SKILL.md` and `VERSION` from embedded assets.
-  - Copies `process.execPath` to `<skill_dir>/bin/cog-audit.exe` (`win32`) or `<skill_dir>/bin/cog-audit` (POSIX, `chmod 0o755`).
-  - Uses atomic temp-file copy + rename inside `bin/` so overwriting an existing binary never leaves a truncated file.
-  - Writes inner `.gitignore` per Section 3.3.
+  - Copies `process.execPath` to the first destination's `<skill_dir>/bin/cog-audit.exe` (`win32`) or `<skill_dir>/bin/cog-audit` (POSIX, `chmod 0o755`) using atomic temp-file copy + rename so overwriting an existing binary never leaves a truncated file.
+  - When `--ide all` installs to a second destination on the same filesystem, attempts a hardlink (`fs.linkSync(firstBin, secondBin)`) via an atomic staging temp path (zero extra disk space) and falls back cleanly to byte copy on cross-device or permission errors (`EXDEV`, `EPERM`, etc.).
+  - Writes or preserves inner `.gitignore` per Section 3.3.
 - **Dev Source Mode (`isCompiledBinary() === false`, e.g., `bun run src/cli.ts install`):**
   - Reads `SKILL.md` and `package.json` version from package root; writes `SKILL.md` and `VERSION`.
   - Does **NOT** copy the `bun` runtime executable into `bin/` and does **NOT** create an empty `bin/` directory.
-  - Writes inner `.gitignore` per Section 3.3.
+  - Writes or preserves inner `.gitignore` per Section 3.3.
   - Reports `mode: "dev_skill_only"`, `binary_copied: false`, and an actionable `note` referencing `bun run build:binary` or GitHub Releases.
 
 ### 3.5 JSON Output Schema (`--json`)
@@ -122,10 +123,10 @@ Invariant: `<target-repo>/.gitignore` and `<target-repo>/.git/info/exclude` are 
 {
   "ok": true,
   "command": "install",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mode": "compiled_binary",
   "scope": "repo",
-  "ide": "all",
+  "ide": "antigravity",
   "gitignore_mode": "ignore_all",
   "binary_copied": true,
   "installed_dirs": [
@@ -133,12 +134,13 @@ Invariant: `<target-repo>/.gitignore` and `<target-repo>/.git/info/exclude` are 
       "ide": "antigravity",
       "path": "/abs/path/.agents/skills/cog-audit",
       "binary_path": "/abs/path/.agents/skills/cog-audit/bin/cog-audit",
-      "gitignore_path": "/abs/path/.agents/skills/cog-audit/.gitignore"
+      "gitignore_path": "/abs/path/.agents/skills/cog-audit/.gitignore",
+      "gitignore_status": "written"
     }
   ]
 }
 ```
-(`gitignore_mode`: `"ignore_all" | "track_skill" | "none"`; `mode`: `"compiled_binary" | "dev_skill_only"`.)
+(`gitignore_mode`: `"ignore_all" | "track_skill" | "none"`; `gitignore_status`: `"written" | "preserved" | "skipped"`; `mode`: `"compiled_binary" | "dev_skill_only"`.)
 
 ---
 
@@ -176,6 +178,8 @@ Both scripts accept identical logical options:
 - PowerShell (`install.ps1`): `-Scope repo|global`, `-Ide antigravity|claude|all`, `-Version latest|vX.Y.Z`, `-TrackSkill`, `-NoGitignore`, `-Repo <dir>`
 - Shell (`install.sh`): `--scope repo|global`, `--ide antigravity|claude|all`, `--version latest|vX.Y.Z`, `--track-skill`, `--no-gitignore`, `--repo <dir>`, `--help`
 
+During reinstall/upgrade, both scripts rely on `cog-audit install` to preserve any existing inner `<skill_dir>/.gitignore` unless `-TrackSkill`/`--track-skill` or `-NoGitignore`/`--no-gitignore` is explicitly passed (and avoid mutating existing `.gitignore` files directly).
+
 Execution sequence (identical on both platforms):
 1. Detect OS and CPU architecture (`windows-x64`, `linux-x64`, `darwin-arm64`, `darwin-x64`); fail clearly on unsupported platforms.
 2. Resolve download base URL:
@@ -199,16 +203,18 @@ Execution sequence (identical on both platforms):
 ### 6.1 `llms.txt` (`<= 2,048` bytes)
 Placed at repository root (`llms.txt`) containing:
 - Concise 1-line summary + ZDR statement.
+- Explicit **no `git clone`** rule: agents fetch raw `https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt` and release assets directly.
 - Exact GitHub Release URL template and OS/arch asset matrix.
 - Verification requirement (`SHA256SUMS.txt` before execution).
+- Active-IDE default rule (`--ide antigravity` or `--ide claude`; `--ide all` only if explicitly requested).
 - One-line bootstrapper commands (`install.ps1` / `install.sh`).
-- Repo-local vs. global install paths and inner `.gitignore` options (`*`, `--track-skill`, `--no-gitignore`).
+- Repo-local vs. global install paths, inner `.gitignore` options (`*`, `--track-skill`, `--no-gitignore`), and preservation during upgrade.
 
 ### 6.2 `README.md` Quickstart
 Add a compact `## Agentic Install (LLM Quickstart)` section near the top linking `llms.txt` and summarizing the Release asset matrix + bootstrapper commands + safety gate.
 
 ### 6.3 `SKILL.md` 4-Tier CLI Resolution (`<= 12,288` bytes CRLF, `<= 300` lines)
-- Include `metadata:\n  version: "0.1.0"` in YAML frontmatter (preserving strict Antigravity/Claude Code compatibility).
+- Include `metadata:\n  version: "0.1.1"` in YAML frontmatter (preserving strict Antigravity/Claude Code compatibility).
 - Resolve `<CLI>` in strict priority order:
   1. `<skill_dir>/bin/cog-audit.exe` (Windows) or `<skill_dir>/bin/cog-audit` (Linux/macOS/WSL)
   2. `cog-audit` on `$PATH` (`command -v cog-audit` / `Get-Command cog-audit`)

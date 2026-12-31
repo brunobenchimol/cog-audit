@@ -2,7 +2,7 @@
 
 - **Spec ID:** `001`
 - **Status:** Implemented
-- **Target Version:** `v0.1.0`
+- **Target Version:** `v0.1.1`
 - **Date:** 2026-12-30
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008
 
@@ -94,7 +94,7 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
 - **Structural `edge_relation` (Stage 1):** `"depends_on" | "triggers" | "references"`
 - **Semantic Risk `edge_relation` (Stage 2):** `"contradicts" | "overlaps" | "drifts_from" | "missing_coverage" | "quarantined_from" | "writes_conflict"`
 - **`severity`:** `"critical" | "high" | "medium" | "low"`
-- **Deterministic Finding `category`:** `"broken_link" | "broken_anchor" | "broken_ref" | "empty_glob" | "orphan_node" | "dependency_cycle" | "budget_exceeded" | "forbidden_pattern"`
+- **Deterministic Finding `category`:** `"broken_link" | "broken_anchor" | "broken_ref" | "empty_glob" | "orphan_node" | "dependency_cycle" | "budget_exceeded" | "forbidden_pattern"` *(note: `"dependency_cycle"` is retained solely as a legacy/unused enum value for backwards compatibility with `v0.1.0` snapshots and is no longer emitted by Stage 1; see §5.4)*
 - **Cognitive Finding `category`:** `"contradiction" | "overlap" | "drift" | "coverage_gap" | "quarantine_violation" | "unreachable_rule" | "write_conflict"`
 - **`grounding_status`:** `"verified" | "auto_shifted" | "unverified"`
 - **`node_health`:** `"critical" | "high" | "medium" | "low" | "ok"`
@@ -736,22 +736,28 @@ Before reading any file content inside a non-agentic directory:
 ### 5.3 Fence-Aware Reference Extraction Matrix (`ref_extractor.ts`)
 Before scanning any Markdown file, strip/mask fenced code blocks (```` ```...``` ```` and `~~~...~~~`) while preserving original line numbers. Dynamically collect the set of existing top-level directory names at `--repo` root (never hardcode repo-specific prefixes).
 
+Before resolving any link or inline backtick target against disk:
+- **Trailing Line/Column Suffix Stripping:** Strip trailing `:L\d+(-L?\d+)?` and `:\d+(:\d+)?` suffixes (case-sensitive `L` or numeric line/column coordinates, e.g., `docs/guide.md:L26-L27` or `src/app.ts:12:4`) before disk lookup so valid file references emit `depends_on` edges instead of false `broken_ref` findings.
+- **Alphanumeric Range Placeholders:** Ignore illustrative range tokens containing `..` between alphanumeric characters (e.g., `ADR-01..17`, `step01..05`, `item01..item10`) while preserving relative `../` path traversal.
+- **Ignore & Exclude Filtering:** Suppress `broken_ref` and `empty_glob` findings whenever the candidate path matches repository ignore rules (`.gitignore`, `.aiignore`, `.claudeignore`, `.cursorignore`) or `profile.exclude`.
+- **Read-Only Source Downgrade:** When the emitting source node has `read_only: true`, downgrade `broken_ref`, `broken_link`, and `empty_glob` findings to `severity: "low"` and append an explicit upstream-reference note (`(read-only synced spec; likely upstream reference)`).
+
 | Syntax Pattern | Condition | Stage 1 Action |
 | :--- | :--- | :--- |
-| `[text](target.md)` or `[text](target.md#sec)` | Resolves to a file in `skeleton` (relative to current file or repo root) | Add structural edge (`depends_on`), validate `#sec` if present |
-| `[text](target.md)` | Target does NOT exist on disk (and is not `http(s)://` or `mailto:`) | Emit deterministic finding **`broken_link`** (`severity: "high"`) |
+| `[text](target.md)` or `[text](target.md#sec)` | Resolves to a file in `skeleton` (relative to current file or repo root, after suffix stripping) | Add structural edge (`depends_on`), validate `#sec` if present |
+| `[text](target.md)` | Target does NOT exist on disk (and is not `http(s)://` or `mailto:`) | Emit deterministic finding **`broken_link`** (`severity: "high"`, downgraded to `"low"` for `read_only: true` sources) |
 | `[text](#heading-slug)` | Internal anchor not matching any GitHub-style slugified heading in same file | Emit deterministic finding **`broken_anchor`** (`severity: "low"`) |
-| `` `path/to/file.md` `` (inline backtick) | Resolves to a file in `skeleton` | Add structural edge (`depends_on`) |
-| `` `path/to/file.md` `` (inline backtick) | Contains placeholders (`<id>`, `{var}`, `$VAR`, `...`) OR first path segment is NOT an existing top-level dir in `--repo` | **Ignore** (runtime/illustrative path, zero false positives) |
-| `` `real_dir/missing.md` `` (inline backtick) | Does NOT exist on disk AND first segment IS an existing top-level dir in `--repo` AND not in `profile.exclude` | Emit deterministic finding **`broken_ref`** (`severity: "medium"`) |
+| `` `path/to/file.md` `` (inline backtick) | Resolves to a file in `skeleton` (after suffix stripping) | Add structural edge (`depends_on`) |
+| `` `path/to/file.md` `` (inline backtick) | Contains placeholders (`<id>`, `{var}`, `$VAR`, `...`, or alphanumeric `..` range like `ADR-01..17`) OR first path segment is NOT an existing top-level dir in `--repo` | **Ignore** (runtime/illustrative path, zero false positives) |
+| `` `real_dir/missing.md` `` (inline backtick) | Does NOT exist on disk AND first segment IS an existing top-level dir in `--repo` AND not ignored by repo ignore rules or `profile.exclude` | Emit deterministic finding **`broken_ref`** (`severity: "medium"`, downgraded to `"low"` for `read_only: true` sources) |
 | `` `dir/*.md` `` (backtick glob) | Matches `>= 1` files in `skeleton` | Add `depends_on` edges to matched nodes |
-| `` `real_dir/*.md` `` (backtick glob) | First segment IS an existing top-level dir AND matches `0` files on disk | Emit deterministic finding **`empty_glob`** (`severity: "medium"`) |
+| `` `real_dir/*.md` `` (backtick glob) | First segment IS an existing top-level dir AND matches `0` files on disk AND not ignored by repo ignore rules or `profile.exclude` | Emit deterministic finding **`empty_glob`** (`severity: "medium"`, downgraded to `"low"` for `read_only: true` sources) |
 | `http://`, `https://`, `mailto:` | External URL | **Ignore** (100% offline / ZDR) |
 | Inside ```` ``` ... ``` ```` or `~~~ ... ~~~` | Any syntax | **Ignore** (masked out preserving line indices) |
 
-### 5.4 Graph-Level Deterministic Checks (`collector.ts`)
+### 5.4 Graph-Level Deterministic Checks (`collector.ts`, `graph_checks.ts`)
 - **Orphan Nodes (`orphan_node`, `severity: "low"`):** If `profile.anchors` is non-empty, run BFS from all anchor nodes over `structural_edges[]`; any non-anchor, non-exempt node unreachable from anchors is flagged as `orphan_node`.
-- **Dependency Cycles (`dependency_cycle`, `severity: "medium"`):** Detect strongly connected components / simple cycles of length `>= 2` in `structural_edges[]` and report each distinct cycle once.
+- **No Deterministic `dependency_cycle` Emission (Changed in `v0.1.1`):** Stage 1 MUST NOT emit `dependency_cycle` findings from structural Markdown links. Hypertext links lack execution verbs, so even prohibition clauses (e.g., *"never read X"*) or reciprocal cross-references produce high-noise false cycles. Structural edges remain intact for **Full Topology**, **Blast Radius**, and `orphan_node` BFS. Genuine unconditional circular loading/delegation loops are evaluated semantically in Stage 2 (see [Spec 002](002-cognitive-audit-skill.md)).
 - **Declarative `forbidden_patterns` (`forbidden_pattern`):** Apply profile-defined regexes to files matching `glob` (respecting `exclude_glob`), emitting exact line citations and verbatim quotes.
 
 ---

@@ -197,3 +197,9 @@ cog-audit/
 
 - **Core Language:** CLI, schemas, UI chrome, skill instructions, specs, and ADRs are standardized in **`en-US`**. Finding prose defaults to `en-US` and adapts to the requested language (`--report-lang` or user prompt), while `evidence[].quote` is always preserved **verbatim** in the audited file's original language.
 - **Zero Data Retention (ZDR):** `cog-audit` contains no LLM SDKs, makes no HTTP requests, loads no remote scripts/fonts, and sends no telemetry.
+
+---
+
+## Roadmap (Post-v0.1 / Future Releases)
+
+- **Zero-Binary / Pure-Cognitive Mode (Future):** Optional LLM-only execution profile using native IDE read/glob tools and Markdown report output for security-restricted environments where executing compiled third-party binaries is disallowed (trading deterministic token efficiency and offline Cytoscape HTML for zero binary footprint).

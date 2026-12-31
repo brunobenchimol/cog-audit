@@ -310,6 +310,7 @@ describe("embedded assets dual-mode bundling", () => {
       "styles.css",
       "vendor/cytoscape.min.js",
       "panels.js",
+      "diff_engine.js",
       "diff_export.js",
       "tooltip.js",
       "layouts.js",
@@ -332,6 +333,7 @@ describe("embedded assets dual-mode bundling", () => {
       const bundled = bundleAuditHtml({ skeletonPath, deltaPath });
       const html = fs.readFileSync(bundled.htmlPath, "utf8");
       expect(html).toContain("/* embedded-sentinel */");
+      expect(html).toContain("C.diffEngine =");
       expect(html).toContain("C.layouts =");
       expect(html).toContain("Include low/medium deterministic");
       const uiDiskReads = readSpy.mock.calls

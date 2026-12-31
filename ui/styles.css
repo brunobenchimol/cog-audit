@@ -95,6 +95,17 @@ code, pre, .meta-mono, .mono {
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface-alt);
   color: var(--text-muted); font-size: 11px;
 }
+.meta-git-tag {
+  display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
+  background: var(--accent); color: #0b1220; border: 1px solid var(--accent);
+}
+[data-theme="light"] .meta-git-tag { background: #0369a1; border-color: #0369a1; color: #ffffff; }
+.meta-ref-badge {
+  display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
+  border: 1px solid var(--border-strong); background: var(--accent-bg); color: var(--text);
+}
 .meta-text { color: var(--text-muted); font-size: 11.5px; }
 .kpi-divider { width: 1px; height: 18px; background: var(--border); }
 
@@ -355,6 +366,13 @@ code, pre, .meta-mono, .mono {
 }
 
 .badge-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.btn-copy-card {
+  margin-left: auto; appearance: none; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-muted); border-radius: 5px; padding: 1px 7px; font-size: 10.5px;
+  font-weight: 600; cursor: pointer; transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+.btn-copy-card:hover { color: var(--text); border-color: var(--accent); background: var(--accent-bg); }
+.btn-copy-card.is-copied { color: var(--ok); border-color: rgba(34, 197, 94, 0.5); background: var(--ok-bg); }
 .badge {
   display: inline-flex; align-items: center; border-radius: 4px; padding: 1px 6px;
   font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; border: 1px solid transparent;
@@ -427,10 +445,30 @@ code, pre, .meta-mono, .mono {
 .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table .cell-path { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
 
-.diff-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.diff-stat { border-radius: 8px; padding: 10px; border: 1px solid var(--border); text-align: center; }
-.diff-stat .big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.diff-stat .lbl { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+.diff-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.diff-endpoints { display: flex; flex-direction: column; gap: 2px; font-size: 12px; min-width: 0; }
+.diff-ref-code { font-weight: 600; color: var(--text); }
+.diff-subj { color: var(--text-muted); font-size: 11.5px; font-style: italic; }
+.diff-cards-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.diff-stat {
+  appearance: none; border-radius: 8px; padding: 8px 6px; border: 1px solid var(--border);
+  text-align: center; cursor: pointer; color: var(--text); background: var(--slate-bg);
+  display: flex; flex-direction: column; align-items: center; gap: 1px; transition: box-shadow 0.12s;
+}
+.diff-stat .big { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.diff-stat .lbl { font-size: 10.5px; color: var(--text-muted); font-weight: 600; }
+.ds-resolved { background: var(--ok-bg); } .ds-resolved .big { color: var(--ok); }
+.ds-ongoing { background: var(--drift-bg); } .ds-ongoing .big { color: var(--drift); }
+.ds-new { background: var(--crit-bg); } .ds-new .big { color: var(--crit); }
+.ds-persist { background: var(--slate-bg); }
+.diff-stat.active { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
+.diff-lo-details > summary.lo-summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--text); list-style-position: inside; }
+.lo-body { margin-top: 8px; }
+.lo-row {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11.5px;
+  padding: 5px 8px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border);
+}
+.lo-chip { padding: 1px 6px; font-size: 10.5px; }
 .delta-pos { color: var(--crit); font-weight: 600; }
 .delta-neg { color: var(--ok); font-weight: 600; }
 .empty-panel { text-align: center; padding: 28px 16px; color: var(--text-muted); }

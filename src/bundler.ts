@@ -272,11 +272,12 @@ export function bundleAuditHtml(options: BundleOptions): BundleResult {
   const css = readUiAsset(uiDir, "styles.css");
   const cytoscapeJs = readUiAsset(uiDir, "vendor/cytoscape.min.js");
   const panelsJs = readUiAsset(uiDir, "panels.js");
+  const diffEngineJs = readUiAsset(uiDir, "diff_engine.js");
   const diffExportJs = readUiAsset(uiDir, "diff_export.js");
   const tooltipJs = readUiAsset(uiDir, "tooltip.js");
   const layoutsJs = readUiAsset(uiDir, "layouts.js");
   const graphJs = readUiAsset(uiDir, "graph.js");
-  const appJs = [panelsJs, diffExportJs, tooltipJs, layoutsJs, graphJs].join("\n");
+  const appJs = [panelsJs, diffEngineJs, diffExportJs, tooltipJs, layoutsJs, graphJs].join("\n");
   const safeJson = serializePayloadForScript(payload);
 
   // Use replacer callbacks so `$` sequences inside minified JS or quotes stay literal.

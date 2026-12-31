@@ -390,7 +390,7 @@ describe("bundler (Stage 3c)", () => {
 
   test("every authored file under ui/ is <= 500 lines, UTF-8 no BOM, LF, and offline", () => {
     const uiDir = path.resolve(import.meta.dir, "..", "ui");
-    const authored = ["template.html", "styles.css", "tooltip.js", "layouts.js", "graph.js", "panels.js", "diff_export.js"];
+    const authored = ["template.html", "styles.css", "tooltip.js", "layouts.js", "graph.js", "panels.js", "diff_engine.js", "diff_export.js"];
     for (const file of authored) {
       const full = path.join(uiDir, file);
       const buf = fs.readFileSync(full);
@@ -407,45 +407,68 @@ describe("bundler (Stage 3c)", () => {
     expect(graphText).not.toContain("wheelSensitivity");
     expect(layoutsText).not.toContain("wheelSensitivity");
     expect(layoutsText.replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(350);
+    const diffEngineLines = fs.readFileSync(path.join(uiDir, "diff_engine.js"), "utf8").replace(/\n$/, "").split("\n").length;
+    expect(diffEngineLines).toBeLessThanOrEqual(240);
     const tooltipLines = fs.readFileSync(path.join(uiDir, "tooltip.js"), "utf8").replace(/\n$/, "").split("\n").length;
     expect(tooltipLines).toBeLessThanOrEqual(200);
     expect(fs.existsSync(path.join(uiDir, "vendor", "cytoscape.min.js"))).toBe(true);
   });
 
-  test("bundled HTML embeds ui/layouts.js and v0.1.1 UI controls without wheelSensitivity", () => {
-    const repoDir = makeTempDir("cog-audit-v011-ui-repo-");
-    const outDir = makeTempDir("cog-audit-v011-ui-out-");
+  test("bundled HTML embeds v0.1.2 UI controls, diff_engine.js, and zero wheelSensitivity", () => {
+    const repoDir = makeTempDir("cog-audit-v012-ui-repo-");
+    const outDir = makeTempDir("cog-audit-v012-ui-out-");
     writeFixtureRepo(repoDir);
     const { skeletonPath } = collectRepository({ repoRoot: repoDir, outDir });
     const deltaPath = path.join(outDir, "delta.json");
-    fs.writeFileSync(
-      deltaPath,
-      JSON.stringify({
-        schema_version: 1,
-        report_lang: "en-US",
-        audit_summary: "Clean v0.1.1 UI smoke test.",
-        virtual_nodes: [],
-        semantic_edges: [],
-        findings: [],
-      }),
-      "utf8",
-    );
-    const res = bundleAuditHtml({ skeletonPath, deltaPath });
-    const html = fs.readFileSync(res.htmlPath, "utf8");
-    expect(html).toContain("C.layouts =");
-    expect(html).toContain("Include low/medium deterministic");
-    expect(html).toContain("budget-fallback-banner");
-    expect(html).toContain("No budget rules configured in profile");
-    expect(html).toContain("btn-toggle-summary");
-    expect(html).toContain("Show full summary");
-    expect(html).toContain("Cognitive High+");
-    expect(html).toContain("data-quick-focus=");
-    expect(html).toContain("mkPill(\"deterministic\", \"Deterministic\")");
-    expect(html).toContain("Click any finding card to zoom graph");
-    // Assert zero custom wheelSensitivity in our authored app script block (vendored cytoscape.min.js defines the option).
+    fs.writeFileSync(deltaPath, JSON.stringify({ schema_version: 1, report_lang: "en-US", audit_summary: "v0.1.2 UI smoke test.", virtual_nodes: [], semantic_edges: [], findings: [] }), "utf8");
+    const html = fs.readFileSync(bundleAuditHtml({ skeletonPath, deltaPath }).htmlPath, "utf8");
+    for (const token of [
+      "C.layouts =", "C.diffEngine =", "meta-git-tag", "Likely Ongoing", "btn-copy-card",
+      "copySingleFinding", "formatSingleFindingMarkdown", "Include low/medium deterministic",
+      "budget-fallback-banner", "btn-toggle-summary", "Show full summary", "Cognitive High+",
+      "data-quick-focus=", "mkPill(\"deterministic\", \"Deterministic\")", "Click any finding card to zoom graph",
+    ]) expect(html).toContain(token);
     const appScripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g));
     expect(appScripts.length).toBeGreaterThanOrEqual(2);
-    const authoredAppJs = appScripts[appScripts.length - 1]?.[1] ?? "";
-    expect(authoredAppJs).not.toContain("wheelSensitivity");
+    expect(appScripts[appScripts.length - 1]?.[1] ?? "").not.toContain("wheelSensitivity");
+  });
+
+  test("bundle --compare round-trips likely_ongoing 1-to-2 split and git_tag/commit_subject", () => {
+    const repoDir = makeTempDir("cog-audit-lo-repo-"), v1Out = makeTempDir("cog-audit-lo-v1-"), v2Out = makeTempDir("cog-audit-lo-v2-");
+    writeFixtureRepo(repoDir);
+    const s1 = collectRepository({ repoRoot: repoDir, outDir: v1Out });
+    const aId = s1.skeleton.nodes.find((n) => n.path === "rules/alpha.md")!.id;
+    const bId = s1.skeleton.nodes.find((n) => n.path === "rules/beta.md")!.id;
+    const gId = s1.skeleton.nodes.find((n) => n.path === "AGENTS.md")!.id;
+    Object.assign(s1.skeleton.meta, { git_tag: "v1.1.0", branch: "main", commit_ref: "aaaa111", commit_subject: "docs: baseline tag" });
+    fs.writeFileSync(s1.skeletonPath, JSON.stringify(s1.skeleton), "utf8");
+    const d1 = path.join(v1Out, "delta.json");
+    fs.writeFileSync(d1, JSON.stringify({
+      schema_version: 1, report_lang: "en-US", audit_summary: "Baseline snapshot with broad policy drift finding.", virtual_nodes: [], semantic_edges: [],
+      findings: [{ id: "F-007", category: "drift", severity: "high", topic_key: "governance_policy_drift", title: "Broad policy drift across agents", summary: "Policy drift spans alpha, beta, and root governance.", node_ids: [aId, bId, gId], evidence: [{ path: "AGENTS.md", line_start: 1, line_end: 1, quote: "# Root Governance" }], recommendation: "Consolidate policy rules under AGENTS.md." }],
+    }), "utf8");
+    const v1Html = bundleAuditHtml({ skeletonPath: s1.skeletonPath, deltaPath: d1, generatedAt: "2026-12-30T10:00:00Z" }).htmlPath;
+    const s2 = collectRepository({ repoRoot: repoDir, outDir: v2Out });
+    Object.assign(s2.skeleton.meta, { git_tag: "v1.2.0", branch: "main", commit_ref: "bbbb222", commit_subject: "fix: split policy cards" });
+    fs.writeFileSync(s2.skeletonPath, JSON.stringify(s2.skeleton), "utf8");
+    const d2 = path.join(v2Out, "delta.json");
+    fs.writeFileSync(d2, JSON.stringify({
+      schema_version: 1, report_lang: "en-US", audit_summary: "Current snapshot splitting broad drift into two focused findings.", virtual_nodes: [], semantic_edges: [],
+      findings: [
+        { id: "F-002", category: "drift", severity: "high", topic_key: "alpha_policy_gap", title: "Alpha policy drift", summary: "Alpha diverges from root governance rules.", node_ids: [aId, gId], evidence: [{ path: "AGENTS.md", line_start: 1, line_end: 1, quote: "# Root Governance" }], recommendation: "Align alpha rules with AGENTS.md." },
+        { id: "F-003", category: "drift", severity: "medium", topic_key: "beta_policy_gap", title: "Beta policy drift", summary: "Beta diverges from root governance rules.", node_ids: [bId, gId], evidence: [{ path: "AGENTS.md", line_start: 1, line_end: 1, quote: "# Root Governance" }], recommendation: "Align beta rules with AGENTS.md." },
+      ],
+    }), "utf8");
+    const v2Html = bundleAuditHtml({ skeletonPath: s2.skeletonPath, deltaPath: d2, compareHtmlPath: v1Html, generatedAt: "2026-12-31T10:00:00Z" }).htmlPath;
+    const payload = extractPayloadFromHtml(fs.readFileSync(v2Html, "utf8"));
+    expect(payload.meta.git_tag).toBe("v1.2.0");
+    expect(payload.meta.commit_subject).toBe("fix: split policy cards");
+    expect(payload.diff?.baseline_meta.git_tag).toBe("v1.1.0");
+    expect(payload.diff?.baseline_meta.commit_subject).toBe("docs: baseline tag");
+    expect(payload.diff?.resolved).toHaveLength(0);
+    expect(payload.diff?.new).toHaveLength(0);
+    expect(payload.diff?.likely_ongoing?.[0]?.match_kind).toBe("split");
+    expect(payload.diff?.likely_ongoing?.[0]?.max_jaccard).toBe(0.67);
+    expect(payload.diff?.likely_ongoing?.[0]?.severity_changed).toBe(true);
   });
 });

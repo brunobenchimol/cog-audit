@@ -86,10 +86,23 @@
   function renderHeader() {
     const meta = C.state.payload.meta;
     document.getElementById("meta-profile").textContent = meta.profile_name || "Repository";
-    const refParts = [meta.branch, meta.commit_ref].filter(Boolean);
+    const tagEl = document.getElementById("meta-git-tag");
+    const tag = typeof meta.git_tag === "string" && meta.git_tag.trim() ? meta.git_tag.trim() : null;
     const bc = document.getElementById("meta-branch-commit");
-    bc.textContent = refParts.join("@") || "snapshot";
-    bc.hidden = refParts.length === 0;
+    const branch = typeof meta.branch === "string" && meta.branch.trim() ? meta.branch.trim() : null;
+    const commit = typeof meta.commit_ref === "string" && meta.commit_ref.trim() ? meta.commit_ref.trim() : null;
+    const subj = typeof meta.commit_subject === "string" && meta.commit_subject.trim() ? meta.commit_subject.trim() : null;
+    const refText = branch && commit ? branch + "@" + commit : commit ? "@" + commit : branch || "";
+    const tipParts = [];
+    if (tag) tipParts.push("Tag: " + tag);
+    if (branch) tipParts.push("Branch: " + branch);
+    if (commit) tipParts.push("Commit: " + commit);
+    if (subj) tipParts.push("Subject: " + subj);
+    const tipText = tipParts.join("\n");
+    if (tagEl) { tagEl.textContent = tag || ""; tagEl.hidden = !tag; tagEl.title = tipText; }
+    bc.textContent = refText || "snapshot";
+    bc.hidden = !refText;
+    bc.title = tipText;
     document.getElementById("meta-timestamp").textContent = fmtTimestamp(meta.generated_at);
     document.getElementById("meta-lang").textContent = meta.report_lang || "en-US";
 
@@ -117,8 +130,9 @@
     const diffPill = document.getElementById("active-diff-pill");
     if (C.state.activeDiff) {
       const d = C.state.activeDiff;
+      const loCount = Array.isArray(d.likely_ongoing) ? d.likely_ongoing.length : 0;
       diffPill.hidden = false;
-      diffPill.textContent = "+" + d.new.length + " New \u00b7 \u2713" + d.resolved.length + " Resolved \u00b7 =" + d.persistent.length + " Persistent";
+      diffPill.textContent = "+" + d.new.length + " New" + (loCount > 0 ? " \u00b7 ~" + loCount + " Likely Ongoing" : "") + " \u00b7 \u2713" + d.resolved.length + " Resolved \u00b7 =" + d.persistent.length + " Persistent";
     } else diffPill.hidden = true;
   }
 
@@ -186,6 +200,7 @@
         (diffStatus ? "<span class=\"badge " + (diffStatus === "new" ? "b-critical" : "b-slate") + "\">" + diffStatus.toUpperCase() + "</span>" : "") +
         "<span class=\"badge b-" + gKind + "\">" + gLabel + "</span>" +
         (triage === "False Positive" ? "<span class=\"badge b-fp\">False Positive</span>" : "") +
+        "<button class=\"btn-copy-card\" type=\"button\" data-copy-finding=\"" + esc(item.id) + "\" title=\"Copy Markdown for " + esc(item.id) + "\">Copy</button>" +
       "</div>" +
       "<h3 class=\"finding-title\">" + esc(item.title) + "</h3>" +
       "<p class=\"finding-summary\">" + esc(item.summary) + "</p>" +
@@ -252,6 +267,11 @@
     root.querySelectorAll("[data-focus-node]").forEach((chip) => chip.addEventListener("click", (e) => {
       e.stopPropagation();
       selectAndInspectNode(chip.getAttribute("data-focus-node"));
+    }));
+    root.querySelectorAll("[data-copy-finding]").forEach((btn) => btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const found = C.state.payload.findings.find((x) => x.id === btn.getAttribute("data-copy-finding"));
+      if (found && C.diffExport && C.diffExport.copySingleFinding) C.diffExport.copySingleFinding(found, btn);
     }));
     root.querySelectorAll(".finding-card").forEach((card) => card.addEventListener("click", (e) => {
       if (e.target.closest("summary, select, option, button, a, pre")) return;

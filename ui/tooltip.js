@@ -107,18 +107,16 @@
       : "MUTUALLY EXCLUSIVE \u2014 isolated workers that never coexist; shared guardrails are intentional.";
     const count = g ? g.node_ids.length : target.children().length;
     const tokenLine = isCo && g && typeof g.total_estimated_tokens === "number"
-      ? "<span>Est. Tokens</span><span class=\"mono gt-val\">" + C.ui.fmtNum(g.total_estimated_tokens) + " tok (" + C.ui.fmtBytes(g.total_bytes_crlf) + ")</span>"
-      : "";
-
-    return "<div class=\"gt-header\">" +
-        "<span class=\"gt-title mono\">" + esc(name) + "</span>" +
-        "<span class=\"badge " + (isCo ? "b-low" : "b-slate") + "\">" + modeLabel + "</span>" +
-      "</div>" +
-      "<div class=\"gt-legend\">" + esc(modeDesc) + "</div>" +
-      "<div class=\"gt-metrics\">" +
-        "<span>Members</span><span class=\"mono gt-val\">" + C.ui.fmtNum(count) + "</span>" +
-        tokenLine +
-      "</div>";
+      ? "<span>Est. Tokens</span><span class=\"mono gt-val\">" + C.ui.fmtNum(g.total_estimated_tokens) + " tok (" + C.ui.fmtBytes(g.total_bytes_crlf) + ")</span>" : "";
+    const inh = g && (g.anchor_inheritance === "inherited" || g.anchor_inheritance === "isolated") ? g.anchor_inheritance : null;
+    const inhRow = inh ? "<span>Anchor inheritance</span><span class=\"mono gt-val\">" + esc(inh) + "</span>" : "";
+    const inhNote = inh === "inherited" ? "<div class=\"gt-summary\">Root anchors co-load into this group.</div>"
+      : inh === "isolated" ? "<div class=\"gt-summary\">Runs without root anchors; shared invariants must be restated.</div>" : "";
+    return "<div class=\"gt-header\"><span class=\"gt-title mono\">" + esc(name) + "</span>" +
+        "<span class=\"badge " + (isCo ? "b-low" : "b-slate") + "\">" + modeLabel + "</span></div>" +
+      "<div class=\"gt-legend\">" + esc(modeDesc) + "</div>" + inhNote +
+      "<div class=\"gt-metrics\"><span>Members</span><span class=\"mono gt-val\">" + C.ui.fmtNum(count) + "</span>" +
+        inhRow + tokenLine + "</div>";
   }
 
   function buildNodeHtml(target) {

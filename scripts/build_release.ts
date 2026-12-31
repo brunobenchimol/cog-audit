@@ -74,6 +74,7 @@ const UI_ASSET_PATHS: readonly string[] = [
   "ui/styles.css",
   "ui/vendor/cytoscape.min.js",
   "ui/panels.js",
+  "ui/diff_engine.js",
   "ui/diff_export.js",
   "ui/tooltip.js",
   "ui/layouts.js",

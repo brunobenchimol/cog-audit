@@ -312,6 +312,7 @@ describe("embedded assets dual-mode bundling", () => {
       "panels.js",
       "diff_export.js",
       "tooltip.js",
+      "layouts.js",
       "graph.js",
     ];
     const assetMap: Record<string, string> = { VERSION: "9.9.9\n" };
@@ -331,6 +332,8 @@ describe("embedded assets dual-mode bundling", () => {
       const bundled = bundleAuditHtml({ skeletonPath, deltaPath });
       const html = fs.readFileSync(bundled.htmlPath, "utf8");
       expect(html).toContain("/* embedded-sentinel */");
+      expect(html).toContain("C.layouts =");
+      expect(html).toContain("Include low/medium deterministic");
       const uiDiskReads = readSpy.mock.calls
         .map((c) => String(c[0]).replace(/\\/g, "/"))
         .filter((p) => p.includes("/cog-audit/ui/"));

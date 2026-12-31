@@ -390,7 +390,7 @@ describe("bundler (Stage 3c)", () => {
 
   test("every authored file under ui/ is <= 500 lines, UTF-8 no BOM, LF, and offline", () => {
     const uiDir = path.resolve(import.meta.dir, "..", "ui");
-    const authored = ["template.html", "styles.css", "tooltip.js", "graph.js", "panels.js", "diff_export.js"];
+    const authored = ["template.html", "styles.css", "tooltip.js", "layouts.js", "graph.js", "panels.js", "diff_export.js"];
     for (const file of authored) {
       const full = path.join(uiDir, file);
       const buf = fs.readFileSync(full);
@@ -403,9 +403,49 @@ describe("bundler (Stage 3c)", () => {
       expect(text).not.toMatch(/https?:\/\//i);
     }
     const graphText = fs.readFileSync(path.join(uiDir, "graph.js"), "utf8");
+    const layoutsText = fs.readFileSync(path.join(uiDir, "layouts.js"), "utf8");
     expect(graphText).not.toContain("wheelSensitivity");
+    expect(layoutsText).not.toContain("wheelSensitivity");
+    expect(layoutsText.replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(350);
     const tooltipLines = fs.readFileSync(path.join(uiDir, "tooltip.js"), "utf8").replace(/\n$/, "").split("\n").length;
     expect(tooltipLines).toBeLessThanOrEqual(200);
     expect(fs.existsSync(path.join(uiDir, "vendor", "cytoscape.min.js"))).toBe(true);
+  });
+
+  test("bundled HTML embeds ui/layouts.js and v0.1.1 UI controls without wheelSensitivity", () => {
+    const repoDir = makeTempDir("cog-audit-v011-ui-repo-");
+    const outDir = makeTempDir("cog-audit-v011-ui-out-");
+    writeFixtureRepo(repoDir);
+    const { skeletonPath } = collectRepository({ repoRoot: repoDir, outDir });
+    const deltaPath = path.join(outDir, "delta.json");
+    fs.writeFileSync(
+      deltaPath,
+      JSON.stringify({
+        schema_version: 1,
+        report_lang: "en-US",
+        audit_summary: "Clean v0.1.1 UI smoke test.",
+        virtual_nodes: [],
+        semantic_edges: [],
+        findings: [],
+      }),
+      "utf8",
+    );
+    const res = bundleAuditHtml({ skeletonPath, deltaPath });
+    const html = fs.readFileSync(res.htmlPath, "utf8");
+    expect(html).toContain("C.layouts =");
+    expect(html).toContain("Include low/medium deterministic");
+    expect(html).toContain("budget-fallback-banner");
+    expect(html).toContain("No budget rules configured in profile");
+    expect(html).toContain("btn-toggle-summary");
+    expect(html).toContain("Show full summary");
+    expect(html).toContain("Cognitive High+");
+    expect(html).toContain("data-quick-focus=");
+    expect(html).toContain("mkPill(\"deterministic\", \"Deterministic\")");
+    expect(html).toContain("Click any finding card to zoom graph");
+    // Assert zero custom wheelSensitivity in our authored app script block (vendored cytoscape.min.js defines the option).
+    const appScripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g));
+    expect(appScripts.length).toBeGreaterThanOrEqual(2);
+    const authoredAppJs = appScripts[appScripts.length - 1]?.[1] ?? "";
+    expect(authoredAppJs).not.toContain("wheelSensitivity");
   });
 });

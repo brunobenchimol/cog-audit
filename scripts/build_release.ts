@@ -76,6 +76,7 @@ const UI_ASSET_PATHS: readonly string[] = [
   "ui/panels.js",
   "ui/diff_export.js",
   "ui/tooltip.js",
+  "ui/layouts.js",
   "ui/graph.js",
 ];
 

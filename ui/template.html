@@ -68,12 +68,21 @@
               <div id="search-results" class="search-results" hidden></div>
             </div>
             <select id="layout-select" class="select-compact" aria-label="Graph layout">
+              <option value="lens">Lens Default</option>
               <option value="breadthfirst">Hierarchical DAG</option>
               <option value="concentric">Concentric</option>
               <option value="cose">Clustered</option>
             </select>
             <button id="btn-fit-top" class="btn btn-compact" type="button" title="Fit visible graph to viewport">Fit</button>
           </div>
+        </div>
+
+        <div id="risk-controls" class="sub-toolbar">
+          <label class="checkbox-control">
+            <input id="chk-include-low-med-det" type="checkbox">
+            <span>Include low/medium deterministic</span>
+          </label>
+          <span id="risk-hidden-det-note" class="sub-note" hidden></span>
         </div>
 
         <div id="topology-controls" class="sub-toolbar" hidden>
@@ -89,14 +98,18 @@
 
         <div class="canvas-stage">
           <div id="cy" class="cy-container"></div>
+          <div id="budget-fallback-banner" class="canvas-banner" hidden role="status">
+            No budget rules configured in profile &mdash; sizing &amp; shading reflect raw <code>bytes_crlf</code>
+          </div>
           <div id="graph-tooltip" class="graph-tooltip" role="tooltip" hidden></div>
 
           <div id="risk-empty-state" class="empty-overlay" hidden>
             <div class="empty-card">
-              <div class="empty-title">No cognitive risk edges detected in this snapshot.</div>
-              <p class="empty-subtitle">Switch to another lens to inspect structural dependencies, context groups, or file budgets.</p>
+              <div id="risk-empty-title" class="empty-title">No cognitive risk edges detected in this snapshot.</div>
+              <p id="risk-empty-subtitle" class="empty-subtitle">Switch to another lens to inspect structural dependencies, context groups, or file budgets.</p>
               <div class="empty-actions">
-                <button class="btn btn-primary" data-switch-lens="topology" type="button">Full Topology</button>
+                <button id="btn-empty-include-det" class="btn btn-primary" type="button" hidden>Include low/medium deterministic</button>
+                <button class="btn btn-primary" id="btn-empty-topology" data-switch-lens="topology" type="button">Full Topology</button>
                 <button class="btn" data-switch-lens="budget" type="button">Budget Heatmap</button>
               </div>
             </div>

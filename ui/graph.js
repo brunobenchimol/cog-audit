@@ -13,20 +13,17 @@
   let cy = null;
   let topoDepth = "all";
   let enabledEdgeTypes = null;
+  let includeLowMedDet = false;
+  let activeBudgetsExist = true;
 
   function themePalette() {
     const light = C.state.theme === "light";
     return {
-      bg: light ? "#f1f5f9" : "#111827",
-      text: light ? "#0f172a" : "#f1f5f9",
-      nodeBg: light ? "#ffffff" : "#1e293b",
-      nodeBorder: light ? "#64748b" : "#475569",
-      coBg: light ? "rgba(2,132,199,0.08)" : "rgba(56,189,248,0.09)",
-      coBorder: light ? "#0284c7" : "#38bdf8",
-      exBg: light ? "rgba(71,85,105,0.08)" : "rgba(148,163,184,0.08)",
-      exBorder: light ? "#64748b" : "#94a3b8",
-      gapBg: light ? "#fef2f2" : "#2b1218",
-      artBg: light ? "#faf5ff" : "#241633",
+      bg: light ? "#f1f5f9" : "#111827", text: light ? "#0f172a" : "#f1f5f9",
+      nodeBg: light ? "#ffffff" : "#1e293b", nodeBorder: light ? "#64748b" : "#475569",
+      coBg: light ? "rgba(2,132,199,0.08)" : "rgba(56,189,248,0.09)", coBorder: light ? "#0284c7" : "#38bdf8",
+      exBg: light ? "rgba(71,85,105,0.08)" : "rgba(148,163,184,0.08)", exBorder: light ? "#64748b" : "#94a3b8",
+      gapBg: light ? "#fef2f2" : "#2b1218", artBg: light ? "#faf5ff" : "#241633",
     };
   }
 
@@ -42,16 +39,13 @@
   function buildStyles() {
     const p = themePalette();
     return [
-      {
-        selector: "node",
-        style: {
-          label: "data(displayLabel)", color: p.text, "font-size": 10.5,
-          "font-family": "ui-sans-serif, system-ui, sans-serif", "text-valign": "bottom",
-          "text-margin-y": 5, "text-wrap": "ellipsis", "text-max-width": 130,
-          "background-color": p.nodeBg, "border-color": p.nodeBorder, "border-width": 2,
-          shape: "ellipse", width: "data(size)", height: "data(size)", "overlay-opacity": 0,
-        },
-      },
+      { selector: "node", style: {
+        label: "data(displayLabel)", color: p.text, "font-size": 10.5,
+        "font-family": "ui-sans-serif, system-ui, sans-serif", "text-valign": "bottom",
+        "text-margin-y": 5, "text-wrap": "ellipsis", "text-max-width": 130,
+        "background-color": p.nodeBg, "border-color": p.nodeBorder, "border-width": 2,
+        shape: "ellipse", width: "data(size)", height: "data(size)", "overlay-opacity": 0,
+      } },
       { selector: "node[shape]", style: { shape: "data(shape)" } },
       { selector: "node[health='critical']", style: { "border-color": "#ef4444", "border-width": 3 } },
       { selector: "node[health='high']", style: { "border-color": "#f97316", "border-width": 3 } },
@@ -61,25 +55,23 @@
       { selector: "node[type='gap_virtual']", style: { "border-style": "dashed", "border-color": "#ef4444", "border-width": 2.5, "background-color": p.gapBg } },
       { selector: "node[type='state_artifact']", style: { "border-color": "#a855f7", "background-color": p.artBg } },
       { selector: "node[fillColor]", style: { "background-color": "data(fillColor)", "border-color": "data(fillColor)", "border-width": 2 } },
-      {
-        selector: "node.compound",
-        style: {
-          "text-valign": "top", "text-halign": "center", "text-margin-y": -8,
-          "text-wrap": "wrap", "text-max-width": 280,
-          "font-size": 11, "font-weight": 700, padding: 20, shape: "round-rectangle",
-          "background-color": p.coBg, "border-color": p.coBorder, "border-width": 2, "border-style": "solid",
-        },
-      },
+      { selector: "node.compound", style: {
+        "text-valign": "top", "text-halign": "center", "text-margin-y": -10,
+        "text-wrap": "wrap", "text-max-width": 280, "font-size": 11, "font-weight": 700,
+        padding: 26, shape: "round-rectangle", "background-color": p.coBg,
+        "border-color": p.coBorder, "border-width": 2, "border-style": "solid",
+      } },
       { selector: "node.compound-exclusive", style: { "background-color": p.exBg, "border-color": p.exBorder, "border-style": "dashed" } },
       { selector: "node:selected", style: { "border-color": "#38bdf8", "border-width": 4 } },
-      {
-        selector: "edge",
-        style: {
-          width: 1.2, "line-color": "#64748b", "target-arrow-color": "#64748b",
-          "target-arrow-shape": "triangle", "curve-style": "bezier", opacity: 0.45, "arrow-scale": 0.85,
-        },
-      },
+      { selector: "edge", style: {
+        width: 1.2, "line-color": "#64748b", "target-arrow-color": "#64748b",
+        "target-arrow-shape": "triangle", "curve-style": "bezier", opacity: 0.45, "arrow-scale": 0.85,
+      } },
       { selector: "edge.subtle", style: { opacity: 0.25 } },
+      { selector: "edge.topo-muted", style: { opacity: 0.11 } },
+      { selector: "edge.lens-budget-hidden", style: { opacity: 0, events: "no" } },
+      { selector: "edge.edge-hover-reveal", style: { opacity: 0.78, width: 2, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8", events: "yes" } },
+      { selector: "edge.lens-budget-reveal", style: { opacity: 0.62, width: 1.8, "line-color": "#38bdf8", "target-arrow-color": "#38bdf8", events: "yes" } },
       { selector: "edge[relation='contradicts']", style: { "line-color": "#ef4444", "target-arrow-color": "#ef4444", width: 3, opacity: 0.95, "line-style": "solid" } },
       { selector: "edge[relation='writes_conflict']", style: { "line-color": "#dc2626", "target-arrow-color": "#dc2626", width: 3.5, opacity: 0.98, "underlay-color": "#7f1d1d", "underlay-opacity": 0.45, "underlay-padding": 1.5 } },
       { selector: "edge[relation='quarantined_from']", style: { "line-color": "#f97316", "target-arrow-color": "#f97316", width: 2.5, opacity: 0.95, "line-style": "dashed", "target-arrow-shape": "tee" } },
@@ -112,25 +104,12 @@
     };
   }
 
-  function computeHopDistances(edges) {
-    const anchors = C.state.payload.nodes.filter((n) => n.is_anchor).map((n) => n.id);
-    if (anchors.length === 0) return null;
-    const adj = new Map();
-    edges.forEach((e) => {
-      if (!adj.has(e.source)) adj.set(e.source, []);
-      if (!adj.has(e.target)) adj.set(e.target, []);
-      adj.get(e.source).push(e.target);
-      adj.get(e.target).push(e.source);
-    });
-    const dist = new Map();
-    const queue = [];
-    anchors.forEach((a) => { dist.set(a, 0); queue.push(a); });
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      const d = dist.get(cur);
-      (adj.get(cur) || []).forEach((nxt) => { if (!dist.has(nxt)) { dist.set(nxt, d + 1); queue.push(nxt); } });
-    }
-    return dist;
+  function updateBudgetLegend(hasBudgets) {
+    const el = document.getElementById("legend-budget-note");
+    if (!el) return;
+    el.innerHTML = hasBudgets
+      ? "<div class=\"legend-heading\">Budget Heatmap</div><div class=\"legend-grid\"><span><i class=\"swatch sw-b-ok\"></i> &lt;70%</span><span><i class=\"swatch sw-b-sky\"></i> 70&ndash;84%</span><span><i class=\"swatch sw-b-warn\"></i> 85&ndash;100%</span><span><i class=\"swatch sw-b-over\"></i> &gt;100%</span><span><i class=\"swatch sw-b-exempt\"></i> Exempt / None</span></div>"
+      : "<div class=\"legend-heading\">Budget Fallback (Raw Size)</div><div class=\"legend-grid\"><span><i class=\"swatch sw-raw-0\"></i> Smallest bytes_crlf</span><span><i class=\"swatch sw-raw-2\"></i> Mid-size bytes_crlf</span><span><i class=\"swatch sw-raw-4\"></i> Largest bytes_crlf</span></div>";
   }
 
   function buildLensElements(lens) {
@@ -142,38 +121,33 @@
       const riskEdges = allEdges.filter((e) => e.origin === "semantic");
       const keepIds = new Set();
       riskEdges.forEach((e) => { keepIds.add(e.source); keepIds.add(e.target); });
-      allNodes.forEach((n) => {
-        if (n.health !== "ok" || n.type === "gap_virtual" || n.type === "state_artifact") keepIds.add(n.id);
+      let hiddenLowMedDet = 0;
+      C.state.payload.findings.forEach((f) => {
+        const hiDet = f.source === "deterministic" && (f.severity === "high" || f.severity === "critical");
+        const loDet = f.source === "deterministic" && (f.severity === "low" || f.severity === "medium");
+        if (f.source === "cognitive" || hiDet || (includeLowMedDet && loDet)) f.node_ids.forEach((id) => keepIds.add(id));
+        else if (loDet) hiddenLowMedDet += 1;
       });
       allNodes.filter((n) => keepIds.has(n.id)).forEach((n) => elements.push(makeNodeEl(n)));
       riskEdges.filter((e) => keepIds.has(e.source) && keepIds.has(e.target)).forEach((e) => elements.push(makeEdgeEl(e)));
-      return { elements, defaultLayout: "cose", emptyRisk: keepIds.size === 0 && riskEdges.length === 0 };
+      return { elements, defaultLayout: "lens", emptyRisk: keepIds.size === 0 && riskEdges.length === 0, hiddenLowMedDet, activeBudgets: true };
     }
 
     if (lens === "isolation") {
-      const groups = C.state.payload.context_groups || [];
-      const parentByNode = new Map();
-      // Prefer co_loaded as primary Cytoscape compound parent when a node belongs to multiple groups.
-      const ordered = groups.slice().sort((a, b) => (a.mode === "co_loaded" ? -1 : 1) - (b.mode === "co_loaded" ? -1 : 1));
-      const usedParents = new Set();
+      const ordered = (C.state.payload.context_groups || []).slice()
+        .sort((a, b) => (a.mode === "co_loaded" ? -1 : 1) - (b.mode === "co_loaded" ? -1 : 1));
+      const parentByNode = new Map(), usedParents = new Set();
       ordered.forEach((g) => g.node_ids.forEach((id) => {
-        if (!parentByNode.has(id) && C.state.nodesById.has(id)) {
-          parentByNode.set(id, "cg:" + g.name);
-          usedParents.add(g.name);
-        }
+        if (!parentByNode.has(id) && C.state.nodesById.has(id)) { parentByNode.set(id, "cg:" + g.name); usedParents.add(g.name); }
       }));
-      ordered.filter((g) => usedParents.has(g.name)).forEach((g) => {
-        elements.push({
-          group: "nodes",
-          classes: g.mode === "co_loaded" ? "compound" : "compound compound-exclusive",
-          data: { id: "cg:" + g.name, groupName: g.name, displayLabel: g.name + " [" + (g.mode === "co_loaded" ? "CO-LOADED" : "MUTUALLY EXCLUSIVE") + "]", size: 36 },
-        });
-      });
+      ordered.filter((g) => usedParents.has(g.name)).forEach((g) => elements.push({
+        group: "nodes", classes: g.mode === "co_loaded" ? "compound" : "compound compound-exclusive",
+        data: { id: "cg:" + g.name, groupName: g.name, displayLabel: g.name + " [" + (g.mode === "co_loaded" ? "CO-LOADED" : "MUTUALLY EXCLUSIVE") + "]", size: 36 },
+      }));
       const isoEdges = allEdges.filter((e) => ISOLATION_EDGES.has(e.relation));
       const keepIds = new Set(parentByNode.keys());
       isoEdges.forEach((e) => {
-        const s = C.state.nodesById.get(e.source);
-        const t = C.state.nodesById.get(e.target);
+        const s = C.state.nodesById.get(e.source), t = C.state.nodesById.get(e.target);
         if (s && s.type === "state_artifact") keepIds.add(s.id);
         if (t && t.type === "state_artifact") keepIds.add(t.id);
       });
@@ -182,53 +156,70 @@
         elements.push(makeNodeEl(n, parent ? { parent } : {}));
       });
       isoEdges.filter((e) => keepIds.has(e.source) && keepIds.has(e.target)).forEach((e) => elements.push(makeEdgeEl(e)));
-      return { elements, defaultLayout: "cose", emptyRisk: false };
+      return { elements, defaultLayout: "lens", emptyRisk: false, hiddenLowMedDet: 0, activeBudgets: true };
     }
 
     if (lens === "budget") {
       const concrete = allNodes.filter((n) => !n.virtual);
+      const activeBudgets = C.layouts ? C.layouts.hasActiveBudgets(concrete) : true;
       const bytes = concrete.map((n) => n.bytes_crlf ?? 0);
       const minB = Math.min.apply(null, bytes.concat([0]));
-      const span = Math.max(1, Math.max.apply(null, bytes.concat([1])) - minB);
+      const maxB = Math.max.apply(null, bytes.concat([1]));
+      const span = Math.max(1, maxB - minB);
       const keepIds = new Set(concrete.map((n) => n.id));
+      const isLight = C.state.theme === "light";
       concrete.forEach((n) => {
         const size = Math.round(28 + (((n.bytes_crlf ?? 0) - minB) / span) * 40);
-        elements.push(makeNodeEl(n, { size, fillColor: budgetColor(n) }));
+        const fillColor = activeBudgets ? budgetColor(n) : C.layouts.rawSizeColor(n.bytes_crlf ?? 0, minB, maxB, isLight);
+        elements.push(makeNodeEl(n, { size, fillColor }));
       });
       allEdges.filter((e) => e.relation === "depends_on" && keepIds.has(e.source) && keepIds.has(e.target))
-        .forEach((e) => elements.push(makeEdgeEl(e, "subtle")));
-      return { elements, defaultLayout: "concentric", emptyRisk: false };
+        .forEach((e) => elements.push(makeEdgeEl(e, "lens-budget-hidden")));
+      return { elements, defaultLayout: "concentric", emptyRisk: false, hiddenLowMedDet: 0, activeBudgets };
     }
 
-    const dist = topoDepth === "all" ? null : computeHopDistances(allEdges);
+    const dist = topoDepth === "all" ? null : C.layouts.computeHopDistances(allNodes, allEdges);
     const maxH = topoDepth === "all" ? Infinity : Number(topoDepth);
-    const keepIds = new Set();
-    allNodes.forEach((n) => {
-      if (!dist) { keepIds.add(n.id); return; }
-      const d = dist.get(n.id);
-      if (d !== undefined && d <= maxH) keepIds.add(n.id);
-    });
+    const keepIds = new Set(allNodes.filter((n) => !dist || (dist.get(n.id) !== undefined && dist.get(n.id) <= maxH)).map((n) => n.id));
     allNodes.filter((n) => keepIds.has(n.id)).forEach((n) => elements.push(makeNodeEl(n)));
     allEdges.filter((e) => keepIds.has(e.source) && keepIds.has(e.target) && (!enabledEdgeTypes || enabledEdgeTypes.has(e.relation)))
-      .forEach((e) => elements.push(makeEdgeEl(e)));
-    return { elements, defaultLayout: "breadthfirst", emptyRisk: false };
+      .forEach((e) => elements.push(makeEdgeEl(e, e.origin === "structural" ? "topo-muted" : "")));
+    return { elements, defaultLayout: "lens", emptyRisk: false, hiddenLowMedDet: 0, activeBudgets: true };
   }
 
   function layoutConfig(name) {
+    if (name === "lens" && C.layouts) {
+      if (C.state.activeLens === "risk") return C.layouts.riskLayout(cy);
+      if (C.state.activeLens === "isolation") return C.layouts.isolationLayout(cy);
+      if (C.state.activeLens === "topology") return C.layouts.depthRingLayout(cy);
+    }
     if (name === "breadthfirst") {
       const roots = cy ? cy.nodes().filter((n) => n.data("isAnchor")) : null;
-      return { name: "breadthfirst", directed: true, padding: 36, spacingFactor: 1.25, roots: roots && roots.length > 0 ? roots : undefined, animate: false };
+      return { name: "breadthfirst", directed: true, padding: 40, spacingFactor: 1.35, roots: roots && roots.length > 0 ? roots : undefined, animate: false };
     }
     if (name === "concentric") {
-      return { name: "concentric", padding: 36, minNodeSpacing: 26, animate: false, concentric: (n) => n.data("size") || 30, levelWidth: () => 12 };
+      return { name: "concentric", padding: 44, minNodeSpacing: 34, animate: false, concentric: (n) => n.data("size") || 30, levelWidth: () => 12 };
     }
-    return { name: "cose", padding: 40, nodeRepulsion: () => 12000, idealEdgeLength: () => 95, animate: false, randomize: false };
+    return { name: "cose", padding: 44, nodeRepulsion: () => 14000, idealEdgeLength: () => 110, animate: false, randomize: false };
   }
 
   function runLayout(name) {
     if (!cy || cy.elements().length === 0) return;
     cy.layout(layoutConfig(name)).run();
     cy.fit(cy.elements(), 44);
+  }
+
+  function syncNeighborhoodReveal(hoveredNode) {
+    if (!cy) return;
+    cy.edges().removeClass("lens-budget-reveal edge-hover-reveal");
+    if (C.state.activeLens !== "budget" && C.state.activeLens !== "topology") return;
+    const cls = C.state.activeLens === "budget" ? "lens-budget-reveal" : "edge-hover-reveal";
+    const active = cy.nodes(":selected");
+    const target = hoveredNode ? active.union(hoveredNode) : active;
+    if (target.length === 0) return;
+    target.connectedEdges().forEach((e) => {
+      if (C.state.activeLens === "budget" || e.hasClass("topo-muted")) e.addClass(cls);
+    });
   }
 
   function renderEdgeTypeChips() {
@@ -253,21 +244,39 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
+    document.getElementById("risk-controls").hidden = lens !== "risk";
     document.getElementById("topology-controls").hidden = lens !== "topology";
     if (lens === "topology") renderEdgeTypeChips();
 
     const built = buildLensElements(lens);
-    document.getElementById("risk-empty-state").hidden = !built.emptyRisk;
+    activeBudgetsExist = built.activeBudgets;
+    document.getElementById("budget-fallback-banner").hidden = !(lens === "budget" && !built.activeBudgets);
+    if (lens === "budget") updateBudgetLegend(built.activeBudgets);
+
+    const detNote = document.getElementById("risk-hidden-det-note");
+    detNote.hidden = !(lens === "risk" && built.hiddenLowMedDet > 0 && !includeLowMedDet);
+    if (!detNote.hidden) detNote.textContent = built.hiddenLowMedDet + " low/medium deterministic finding" + (built.hiddenLowMedDet === 1 ? "" : "s") + " hidden";
+
+    const emptyOverlay = document.getElementById("risk-empty-state");
+    emptyOverlay.hidden = !built.emptyRisk;
+    if (built.emptyRisk) {
+      const hasHidden = built.hiddenLowMedDet > 0;
+      document.getElementById("risk-empty-title").textContent = hasHidden
+        ? "No high-severity or cognitive risk nodes match the default filter."
+        : "No cognitive risk edges detected in this snapshot.";
+      document.getElementById("risk-empty-subtitle").textContent = hasHidden
+        ? built.hiddenLowMedDet + " low/medium deterministic finding(s) are currently hidden."
+        : "Switch to another lens to inspect structural dependencies, context groups, or file budgets.";
+      document.getElementById("btn-empty-include-det").hidden = !hasHidden;
+      document.getElementById("btn-empty-topology").classList.toggle("btn-primary", !hasHidden);
+    }
+
     const layoutSel = document.getElementById("layout-select");
     const chosenLayout = preserveLayout ? layoutSel.value : built.defaultLayout;
     layoutSel.value = chosenLayout;
-
     cy.elements().remove();
     if (C.tooltip) C.tooltip.hide();
-    if (built.elements.length > 0) {
-      cy.add(built.elements);
-      runLayout(chosenLayout);
-    }
+    if (built.elements.length > 0) { cy.add(built.elements); runLayout(chosenLayout); }
   }
 
   function updateBlastBar(nodeId) {
@@ -292,13 +301,11 @@
     if (!root.length) return;
     cy.elements().removeClass("dimmed blast-in blast-out blast-focus");
     const collect = (stepFn, limit) => {
-      let frontier = root;
-      let acc = cy.collection();
+      let frontier = root, acc = cy.collection();
       for (let i = 0; i < limit; i++) {
         const next = stepFn(frontier).difference(acc).difference(root);
         if (next.length === 0) break;
-        acc = acc.union(next);
-        frontier = next;
+        acc = acc.union(next); frontier = next;
       }
       return acc;
     };
@@ -307,11 +314,8 @@
     const out = collect((els) => els.outgoers(), limit);
     const keep = root.union(inc).union(out);
     cy.elements().not(keep).addClass("dimmed");
-    inc.addClass("blast-in");
-    out.addClass("blast-out");
-    root.addClass("blast-focus");
-    updateBlastBar(nodeId);
-    cy.fit(keep, 60);
+    inc.addClass("blast-in"); out.addClass("blast-out"); root.addClass("blast-focus");
+    updateBlastBar(nodeId); cy.fit(keep, 60);
   }
 
   function focusNodes(nodeIds) {
@@ -320,8 +324,7 @@
     let sel = cy.collection();
     nodeIds.forEach((id) => { sel = sel.union(cy.getElementById(id)); });
     if (sel.length === 0) return;
-    cy.elements().unselect();
-    sel.select();
+    cy.elements().unselect(); sel.select();
     cy.animate({ fit: { eles: sel, padding: 60 }, duration: 250 });
   }
 
@@ -332,18 +335,14 @@
     let sel = cy.collection();
     const idSet = new Set(finding.node_ids);
     finding.node_ids.forEach((id) => { sel = sel.union(cy.getElementById(id)); });
-    cy.edges().forEach((e) => {
-      if (e.data("origin") === "semantic" && idSet.has(e.data("source")) && idSet.has(e.data("target"))) sel = sel.union(e);
-    });
+    cy.edges().forEach((e) => { if (e.data("origin") === "semantic" && idSet.has(e.data("source")) && idSet.has(e.data("target"))) sel = sel.union(e); });
     if (sel.length === 0) return;
-    cy.elements().unselect();
-    sel.select();
+    cy.elements().unselect(); sel.select();
     cy.animate({ fit: { eles: sel, padding: 60 }, duration: 260 });
   }
 
   function wireSearch() {
-    const input = document.getElementById("graph-search");
-    const list = document.getElementById("search-results");
+    const input = document.getElementById("graph-search"), list = document.getElementById("search-results");
     let matches = [];
     input.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
@@ -358,8 +357,7 @@
       ).join("");
       list.hidden = false;
       list.querySelectorAll("[data-pick-node]").forEach((btn) => btn.addEventListener("click", () => {
-        list.hidden = true;
-        C.ui.selectAndInspectNode(btn.getAttribute("data-pick-node"));
+        list.hidden = true; C.ui.selectAndInspectNode(btn.getAttribute("data-pick-node"));
       }));
     });
     input.addEventListener("keydown", (e) => {
@@ -371,13 +369,10 @@
 
   function exportPng() {
     if (!cy) return;
-    const dataUrl = cy.png({ full: true, scale: 2, bg: themePalette().bg });
     const a = document.createElement("a");
-    a.href = dataUrl;
+    a.href = cy.png({ full: true, scale: 2, bg: themePalette().bg });
     a.download = C.state.profileSlug + "-" + C.state.activeLens + ".png";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    document.body.appendChild(a); a.click(); a.remove();
     C.ui.showToast("Exported " + a.download);
   }
 
@@ -386,16 +381,26 @@
     if (C.tooltip) C.tooltip.bind(cy);
     cy.on("tap", "node", (evt) => {
       if (evt.target.hasClass("compound")) return;
-      const id = evt.target.id();
-      C.state.selectedNodeId = id;
-      updateBlastBar(id);
-      C.ui.switchTab("inspector");
+      C.state.selectedNodeId = evt.target.id(); updateBlastBar(evt.target.id()); C.ui.switchTab("inspector");
     });
     cy.on("tap", "edge", (evt) => {
       const e = evt.target;
       if (e.data("origin") !== "semantic") return;
       const match = C.state.payload.findings.find((f) => f.node_ids.includes(e.data("source")) && f.node_ids.includes(e.data("target")));
       if (match) C.ui.highlightFindingById(match.id);
+    });
+    cy.on("mouseover", "node", (evt) => { if (!evt.target.hasClass("compound")) syncNeighborhoodReveal(evt.target); });
+    cy.on("mouseout", "node", () => syncNeighborhoodReveal(null));
+    cy.on("select unselect", "node", () => syncNeighborhoodReveal(null));
+
+    document.getElementById("chk-include-low-med-det").addEventListener("change", (e) => {
+      includeLowMedDet = Boolean(e.target.checked);
+      if (C.state.activeLens === "risk") renderLens("risk");
+    });
+    document.getElementById("btn-empty-include-det").addEventListener("click", () => {
+      includeLowMedDet = true;
+      document.getElementById("chk-include-low-med-det").checked = true;
+      renderLens("risk");
     });
     document.querySelectorAll(".lens-btn").forEach((btn) => btn.addEventListener("click", () => renderLens(btn.getAttribute("data-lens"))));
     document.querySelectorAll("[data-switch-lens]").forEach((btn) => btn.addEventListener("click", () => renderLens(btn.getAttribute("data-switch-lens"))));
@@ -412,15 +417,11 @@
     }));
     document.querySelectorAll("[data-blast-mode]").forEach((btn) => btn.addEventListener("click", () => {
       const mode = btn.getAttribute("data-blast-mode");
-      if (mode === "reset") { clearBlastRadius(); return; }
-      if (C.state.selectedNodeId) isolateBlastRadius(C.state.selectedNodeId, mode);
+      if (mode === "reset") clearBlastRadius();
+      else if (C.state.selectedNodeId) isolateBlastRadius(C.state.selectedNodeId, mode);
     }));
-    const legBtn = document.getElementById("legend-toggle");
-    const legBody = document.getElementById("legend-body");
-    legBtn.addEventListener("click", () => {
-      legBody.hidden = !legBody.hidden;
-      legBtn.setAttribute("aria-expanded", !legBody.hidden ? "true" : "false");
-    });
+    const legBtn = document.getElementById("legend-toggle"), legBody = document.getElementById("legend-body");
+    legBtn.addEventListener("click", () => { legBody.hidden = !legBody.hidden; legBtn.setAttribute("aria-expanded", !legBody.hidden ? "true" : "false"); });
     document.addEventListener("keydown", (e) => {
       const tag = (e.target && e.target.tagName) || "";
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); document.getElementById("graph-search").focus(); return; }
@@ -430,9 +431,7 @@
         document.getElementById("grounding-badge").setAttribute("aria-expanded", "false");
         document.getElementById("search-results").hidden = true;
         if (C.tooltip) C.tooltip.hide();
-        clearBlastRadius();
-        cy.elements().unselect();
-        return;
+        clearBlastRadius(); cy.elements().unselect(); return;
       }
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "/") { e.preventDefault(); document.getElementById("graph-search").focus(); }
@@ -446,6 +445,10 @@
   C.graph = {
     init, renderLens, focusNodes, focusFinding, isolateBlastRadius,
     resize: () => { if (cy) cy.resize(); },
-    onThemeChange: () => { if (cy) cy.style(buildStyles()).update(); },
+    onThemeChange: () => {
+      if (!cy) return;
+      cy.style(buildStyles()).update();
+      if (C.state.activeLens === "budget" && !activeBudgetsExist) renderLens("budget", true);
+    },
   };
 })();

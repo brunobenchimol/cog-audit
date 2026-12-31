@@ -5,7 +5,7 @@
   const memStore = Object.create(null);
   const SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, ok: 4 };
   const TRIAGE_OPTIONS = ["Open", "Accepted Risk", "False Positive", "Fixed"];
-  const emptyFilters = () => ({ severity: "all", category: "all", origin: "all", grounding: "all", triage: "all", diff: "all" });
+  const emptyFilters = () => ({ severity: "all", category: "all", origin: "all", grounding: "all", triage: "all", diff: "all", quickFocus: "all" });
 
   function esc(v) {
     return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -142,6 +142,8 @@
   function filterFindings(list) {
     const f = C.state.filters;
     return list.filter((item) => {
+      if (f.quickFocus === "cognitive_high" && !(item.source === "cognitive" && (item.severity === "critical" || item.severity === "high"))) return false;
+      if (f.quickFocus === "deterministic" && item.source !== "deterministic") return false;
       if (f.severity !== "all" && item.severity !== f.severity) return false;
       if (f.category !== "all" && item.category !== f.category) return false;
       if (f.origin !== "all" && item.source !== f.origin) return false;
@@ -214,13 +216,33 @@
       (C.state.activeDiff ? mkSel("flt-diff", "Diff filter", f.diff, [["all", "Diff: All"], ["new", "New"], ["persistent", "Persistent"]]) : "") +
       "<div class=\"filter-meta\"><span>Showing " + filtered.length + " of " + all.length + "</span><button id=\"btn-reset-filters\" class=\"link-btn\" type=\"button\">Reset Filters</button></div></div>";
 
-    const summaryHtml = C.state.payload.meta.audit_summary ? "<div class=\"summary-box\"><strong>Executive Summary:</strong> " + esc(C.state.payload.meta.audit_summary) + "</div>" : "";
+    const summaryText = C.state.payload.meta.audit_summary || "";
+    const needsClamp = summaryText.length > 220;
+    const expanded = Boolean(C.state.summaryExpanded);
+    const summaryHtml = summaryText
+      ? "<div class=\"summary-box\"><div class=\"summary-head\"><strong>Executive Summary</strong>" +
+        (needsClamp ? "<button id=\"btn-toggle-summary\" class=\"link-btn\" type=\"button\">" + (expanded ? "Show less" : "Show full summary") + "</button>" : "") +
+        "</div><div id=\"summary-text\" class=\"summary-text" + (needsClamp && !expanded ? " clamped" : "") + "\">" + esc(summaryText) + "</div></div>"
+      : "";
+    const qf = f.quickFocus || "all";
+    const mkPill = (val, label) => "<button class=\"focus-pill" + (qf === val ? " active" : "") + "\" type=\"button\" data-quick-focus=\"" + val + "\">" + label + "</button>";
+    const focusHtml = "<div class=\"focus-row\"><div class=\"focus-pills\" role=\"group\" aria-label=\"Quick focus\">" +
+      mkPill("all", "All") + mkPill("cognitive_high", "Cognitive High+") + mkPill("deterministic", "Deterministic") +
+      "</div><p class=\"onboarding-hint\">Click any finding card to zoom graph &middot; Hover nodes &amp; arrows for legend</p></div>";
     const cardsHtml = filtered.length > 0 ? filtered.map(renderFindingCard).join("") : "<div class=\"empty-panel\">No findings match the active filters.</div>";
-    root.innerHTML = summaryHtml + filterHtml + cardsHtml;
+    root.innerHTML = summaryHtml + focusHtml + filterHtml + cardsHtml;
 
+    const sumBtn = document.getElementById("btn-toggle-summary");
+    if (sumBtn) sumBtn.addEventListener("click", () => { C.state.summaryExpanded = !C.state.summaryExpanded; renderFindings(); });
+    root.querySelectorAll("[data-quick-focus]").forEach((btn) => btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-quick-focus");
+      C.state.filters = emptyFilters();
+      C.state.filters.quickFocus = mode;
+      renderHeader(); renderFindings();
+    }));
     [["flt-severity", "severity"], ["flt-category", "category"], ["flt-origin", "origin"], ["flt-grounding", "grounding"], ["flt-triage", "triage"], ["flt-diff", "diff"]].forEach(([id, key]) => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener("change", () => { C.state.filters[key] = el.value; renderHeader(); renderFindings(); });
+      if (el) el.addEventListener("change", () => { C.state.filters[key] = el.value; C.state.filters.quickFocus = "all"; renderHeader(); renderFindings(); });
     });
     document.getElementById("btn-reset-filters").addEventListener("click", () => { C.state.filters = emptyFilters(); renderHeader(); renderFindings(); });
     root.querySelectorAll("[data-triage-fp]").forEach((sel) => {
@@ -403,11 +425,13 @@
     document.querySelectorAll("[data-filter-severity]").forEach((btn) => btn.addEventListener("click", () => {
       const val = btn.getAttribute("data-filter-severity");
       C.state.filters.severity = C.state.filters.severity === val ? "all" : val;
+      C.state.filters.quickFocus = "all";
       switchTab("findings"); renderHeader(); renderFindings();
     }));
     document.querySelectorAll("[data-filter-origin]").forEach((btn) => btn.addEventListener("click", () => {
       const val = btn.getAttribute("data-filter-origin");
       C.state.filters.origin = C.state.filters.origin === val ? "all" : val;
+      C.state.filters.quickFocus = "all";
       switchTab("findings"); renderHeader(); renderFindings();
     }));
     const trustBtn = document.getElementById("grounding-badge");

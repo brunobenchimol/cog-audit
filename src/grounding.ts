@@ -1,0 +1,456 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { NodeBudget, Skeleton, SkeletonContextGroup } from "./collector.ts";
+import { computeFindingFingerprint, type SnapshotDiff } from "./diff.ts";
+import { isWithinRepoRoot, resolveSafeRealPath } from "./ignore.ts";
+import {
+  MAX_DELTA_ERRORS,
+  validateDelta,
+  type DeltaDocument,
+  type DeltaEvidence,
+  type VirtualNodeType,
+} from "./schema_delta.ts";
+import type { ConcreteNodeType, Severity, ValidationDiagnostic } from "./schema_profile.ts";
+
+/**
+ * Stage 3a hybrid grounding verification, virtual node pruning, metric authority
+ * overwrite, and payload merge (Spec 001 Sections 3.6 & 7).
+ */
+
+export type GroundingStatus = "verified" | "auto_shifted" | "unverified";
+export type NodeHealth = "critical" | "high" | "medium" | "low" | "ok";
+
+export interface GroundingSummary {
+  total_evidences: number;
+  verified: number;
+  auto_shifted: number;
+  unverified: number;
+  pruned_virtual_nodes: number;
+}
+
+export interface BundleCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  deterministic: number;
+  cognitive: number;
+}
+
+export interface BundleNode {
+  id: string;
+  type: ConcreteNodeType | VirtualNodeType;
+  virtual: boolean;
+  label: string;
+  path: string | null;
+  description?: string;
+  is_anchor: boolean;
+  read_only: boolean;
+  sha256: string | null;
+  bytes_lf: number | null;
+  bytes_crlf: number | null;
+  lines: number | null;
+  estimated_tokens: number | null;
+  context_groups: string[];
+  budget: NodeBudget | null;
+  in_degree: number;
+  out_degree: number;
+  health: NodeHealth;
+}
+
+export interface BundleEdge {
+  id: string;
+  origin: "structural" | "semantic";
+  source: string;
+  target: string;
+  relation: string;
+  severity: Severity | null;
+  summary: string;
+  source_line: number | null;
+}
+
+export interface BundleEvidence {
+  path: string;
+  line_start: number;
+  line_end: number;
+  quote: string;
+  grounding_status: GroundingStatus;
+  original_lines: string | null;
+}
+
+export interface BundleFinding {
+  id: string;
+  fingerprint: string;
+  source: "deterministic" | "cognitive";
+  category: string;
+  severity: Severity;
+  topic_key: string;
+  title: string;
+  summary: string;
+  node_ids: string[];
+  read_only_warning: boolean;
+  evidence: BundleEvidence[];
+  recommendation: string;
+}
+
+export interface BundlePayload {
+  schema_version: 1;
+  meta: {
+    generated_at: string;
+    cog_audit_version: string;
+    profile_name: string;
+    report_lang: string;
+    commit_ref: string | null;
+    branch: string | null;
+    audit_summary: string;
+    total_files: number;
+    total_bytes_lf: number;
+    total_bytes_crlf: number;
+    total_lines: number;
+    total_estimated_tokens: number;
+    counts: BundleCounts;
+    grounding_summary: GroundingSummary;
+  };
+  context_groups: SkeletonContextGroup[];
+  nodes: BundleNode[];
+  edges: BundleEdge[];
+  findings: BundleFinding[];
+  diff: SnapshotDiff | null;
+}
+
+export interface GroundAndMergeOptions {
+  repoRoot?: string;
+  reportLang?: string;
+  generatedAt?: string;
+}
+
+export interface GroundAndMergeResult {
+  payload?: BundlePayload;
+  diagnostics: ValidationDiagnostic[];
+}
+
+const HEALTH_RANK: Record<NodeHealth, number> = { ok: 0, low: 1, medium: 2, high: 3, critical: 4 };
+
+function addDiag(diags: ValidationDiagnostic[], code: string, json_path: string, message: string): void {
+  if (diags.length < MAX_DELTA_ERRORS) diags.push({ code, json_path, message });
+}
+
+function isTraversalOrAbsolute(rawPath: string): boolean {
+  if (rawPath.includes("\0") || rawPath.startsWith("/") || rawPath.startsWith("\\") || /^[A-Za-z]:/.test(rawPath)) {
+    return true;
+  }
+  return rawPath.replace(/\\/g, "/").split("/").some((seg) => seg === "..");
+}
+
+function normalizeWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function splitFileLines(absPath: string): string[] | null {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(absPath, "utf8");
+  } catch {
+    return null;
+  }
+  const lf = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (lf.length === 0) return [];
+  const parts = lf.split("\n");
+  if (parts[parts.length - 1] === "") parts.pop();
+  return parts;
+}
+
+function spanContainsQuote(normLines: readonly string[], startLine: number, endLine: number, normQuote: string): boolean {
+  if (!normQuote || startLine < 1 || endLine < startLine) return false;
+  for (let l = startLine; l <= endLine; l++) {
+    if (normLines[l - 1]?.includes(normQuote)) return true;
+  }
+  return normLines.slice(startLine - 1, endLine).filter((l) => l.length > 0).join(" ").includes(normQuote);
+}
+
+function findQuoteLineRange(normLines: readonly string[], normQuote: string): { start: number; end: number } | null {
+  if (!normQuote) return null;
+  for (let i = 0; i < normLines.length; i++) {
+    if (normLines[i]?.includes(normQuote)) return { start: i + 1, end: i + 1 };
+  }
+  // Fallback: collapsed single-space substring match across the entire file.
+  const segments: { lineNum: number; start: number; end: number }[] = [];
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let i = 0; i < normLines.length; i++) {
+    const line = normLines[i];
+    if (!line) continue;
+    if (parts.length > 0) cursor += 1;
+    segments.push({ lineNum: i + 1, start: cursor, end: cursor + line.length - 1 });
+    parts.push(line);
+    cursor += line.length;
+  }
+  if (parts.length === 0) return null;
+  const idx = parts.join(" ").indexOf(normQuote);
+  if (idx < 0) return null;
+  const matchEnd = idx + normQuote.length - 1;
+  let startLine = segments[0]?.lineNum ?? 1;
+  let endLine = segments[segments.length - 1]?.lineNum ?? startLine;
+  for (const seg of segments) {
+    if (seg.start <= idx && idx <= seg.end) startLine = seg.lineNum;
+    if (seg.start <= matchEnd && matchEnd <= seg.end) { endLine = seg.lineNum; break; }
+  }
+  return { start: startLine, end: endLine };
+}
+
+function verifyEvidenceOnDisk(
+  ev: DeltaEvidence,
+  fileLinesCache: Map<string, string[] | null>,
+  canonicalRepoRoot: string,
+): BundleEvidence {
+  let rawLines = fileLinesCache.get(ev.path);
+  if (rawLines === undefined) {
+    const safePath = resolveSafeRealPath(path.resolve(canonicalRepoRoot, ev.path), canonicalRepoRoot);
+    rawLines = safePath ? splitFileLines(safePath) : null;
+    fileLinesCache.set(ev.path, rawLines);
+  }
+  if (!rawLines || rawLines.length === 0) {
+    return { path: ev.path, line_start: 1, line_end: 1, quote: ev.quote, grounding_status: "unverified", original_lines: null };
+  }
+
+  const totalLines = rawLines.length;
+  const normLines = rawLines.map(normalizeWhitespace);
+  const normQuote = normalizeWhitespace(ev.quote);
+
+  // Case 1: Match within [line_start..line_end] (allowing line_end clamp within <= 2 lines of EOF).
+  if (ev.line_start >= 1 && ev.line_start <= totalLines && ev.line_end <= totalLines + 2) {
+    const clampedEnd = Math.min(ev.line_end, totalLines);
+    if (spanContainsQuote(normLines, ev.line_start, clampedEnd, normQuote)) {
+      return { path: ev.path, line_start: ev.line_start, line_end: clampedEnd, quote: ev.quote, grounding_status: "verified", original_lines: null };
+    }
+  }
+
+  // Case 2: Match found elsewhere in the same file -> auto_shifted.
+  const shifted = findQuoteLineRange(normLines, normQuote);
+  if (shifted) {
+    return { path: ev.path, line_start: shifted.start, line_end: shifted.end, quote: ev.quote, grounding_status: "auto_shifted", original_lines: `${ev.line_start}-${ev.line_end}` };
+  }
+
+  // Case 3: Not found anywhere -> clamp out-of-bounds lines and preserve as unverified.
+  const clampedStart = Math.min(Math.max(1, ev.line_start), totalLines);
+  const clampedEnd = Math.min(Math.max(clampedStart, ev.line_end), totalLines);
+  return { path: ev.path, line_start: clampedStart, line_end: clampedEnd, quote: ev.quote, grounding_status: "unverified", original_lines: null };
+}
+
+function runTier1Checks(skeleton: Skeleton, delta: DeltaDocument, canonicalRepoRoot: string): ValidationDiagnostic[] {
+  const diags: ValidationDiagnostic[] = [];
+  const concreteNodeIds = new Set(skeleton.nodes.map((n) => n.id));
+  const skeletonPaths = new Set(skeleton.nodes.map((n) => n.path));
+  const virtualNodeIds = new Set<string>();
+
+  for (let i = 0; i < delta.virtual_nodes.length; i++) {
+    const vn = delta.virtual_nodes[i];
+    if (!vn) continue;
+    if (concreteNodeIds.has(vn.id) || virtualNodeIds.has(vn.id)) {
+      addDiag(diags, "DUPLICATE_NODE_ID", `$.virtual_nodes[${i}].id`, `Virtual node ID '${vn.id}' collides with an existing node ID.`);
+    } else {
+      virtualNodeIds.add(vn.id);
+    }
+  }
+
+  const knownNodeIds = new Set([...concreteNodeIds, ...virtualNodeIds]);
+  for (let i = 0; i < delta.semantic_edges.length; i++) {
+    const edge = delta.semantic_edges[i];
+    if (!edge) continue;
+    if (!knownNodeIds.has(edge.source)) {
+      addDiag(diags, "UNKNOWN_NODE_ID", `$.semantic_edges[${i}].source`, `Edge source '${edge.source}' does not exist in skeleton nodes or virtual_nodes.`);
+    }
+    if (!knownNodeIds.has(edge.target)) {
+      addDiag(diags, "UNKNOWN_NODE_ID", `$.semantic_edges[${i}].target`, `Edge target '${edge.target}' does not exist in skeleton nodes or virtual_nodes.`);
+    }
+  }
+
+  const seenFindingIds = new Set<string>();
+  for (let i = 0; i < delta.findings.length; i++) {
+    const f = delta.findings[i];
+    if (!f) continue;
+    if (seenFindingIds.has(f.id)) {
+      addDiag(diags, "DUPLICATE_FINDING_ID", `$.findings[${i}].id`, `Duplicate finding ID '${f.id}' in delta.json.`);
+    } else {
+      seenFindingIds.add(f.id);
+    }
+    for (let j = 0; j < f.node_ids.length; j++) {
+      const nodeId = f.node_ids[j];
+      if (nodeId && !knownNodeIds.has(nodeId)) {
+        addDiag(diags, "UNKNOWN_NODE_ID", `$.findings[${i}].node_ids[${j}]`, `Referenced node ID '${nodeId}' does not exist in skeleton nodes or virtual_nodes.`);
+      }
+    }
+    for (let j = 0; j < f.evidence.length; j++) {
+      const ev = f.evidence[j];
+      if (!ev) continue;
+      const evPath = `$.findings[${i}].evidence[${j}]`;
+      if (ev.line_start < 1 || ev.line_end < 1 || ev.line_start > ev.line_end) {
+        addDiag(diags, "INVALID_LINE_RANGE", evPath, `Invalid line range ${ev.line_start}-${ev.line_end}; require 1 <= line_start <= line_end.`);
+      }
+      if (isTraversalOrAbsolute(ev.path)) {
+        addDiag(diags, "UNKNOWN_EVIDENCE_PATH", `${evPath}.path`, `Evidence path '${ev.path}' attempts absolute access or path traversal outside repo root.`);
+        continue;
+      }
+      if (!skeletonPaths.has(ev.path)) {
+        addDiag(diags, "UNKNOWN_EVIDENCE_PATH", `${evPath}.path`, `Evidence path '${ev.path}' does not exist in skeleton.nodes[].path.`);
+        continue;
+      }
+      const candidateAbs = path.resolve(canonicalRepoRoot, ev.path);
+      if (!isWithinRepoRoot(candidateAbs, canonicalRepoRoot)) {
+        addDiag(diags, "UNKNOWN_EVIDENCE_PATH", `${evPath}.path`, `Evidence path '${ev.path}' resolves outside repository root.`);
+        continue;
+      }
+      if (fs.existsSync(candidateAbs) && !resolveSafeRealPath(candidateAbs, canonicalRepoRoot)) {
+        addDiag(diags, "UNKNOWN_EVIDENCE_PATH", `${evPath}.path`, `Evidence path '${ev.path}' escapes repository root via symlink.`);
+      }
+    }
+  }
+  return diags.slice(0, MAX_DELTA_ERRORS);
+}
+
+/**
+ * Validates `delta` against Schema D and Tier 1 structural rules, performs
+ * Tier 2 disk quote verification, prunes orphan virtual nodes, enforces Stage 1
+ * metric authority, and builds the complete merged `BundlePayload` (with
+ * host-absolute `repo_root` stripped from `payload.meta`).
+ */
+export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options: GroundAndMergeOptions = {}): GroundAndMergeResult {
+  const schemaDiags = validateDelta(deltaInput);
+  if (schemaDiags.length > 0) return { diagnostics: schemaDiags };
+  const delta = deltaInput as DeltaDocument;
+
+  const rawRepoRoot = path.resolve(options.repoRoot ?? skeleton.meta.repo_root);
+  let canonicalRepoRoot: string;
+  try {
+    canonicalRepoRoot = fs.realpathSync(rawRepoRoot);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Directory does not exist.";
+    return { diagnostics: [{ code: "REPO_ROOT_ERROR", json_path: "$", message: `Cannot access repository root '${rawRepoRoot}': ${message}` }] };
+  }
+
+  const tier1Diags = runTier1Checks(skeleton, delta, canonicalRepoRoot);
+  if (tier1Diags.length > 0) return { diagnostics: tier1Diags };
+
+  // Prune orphan virtual nodes referenced by 0 semantic_edges and 0 findings.
+  const referencedNodeIds = new Set<string>();
+  for (const edge of delta.semantic_edges) {
+    referencedNodeIds.add(edge.source);
+    referencedNodeIds.add(edge.target);
+  }
+  for (const f of delta.findings) {
+    for (const id of f.node_ids) referencedNodeIds.add(id);
+  }
+  const keptVirtualNodes = delta.virtual_nodes.filter((vn) => referencedNodeIds.has(vn.id));
+  const prunedVirtualNodes = delta.virtual_nodes.length - keptVirtualNodes.length;
+
+  // Stage 1 Metric Authority: concrete nodes come strictly from skeleton.json.
+  const nodes: BundleNode[] = [
+    ...skeleton.nodes.map((n) => ({
+      id: n.id, type: n.type, virtual: false, label: n.label, path: n.path,
+      is_anchor: n.is_anchor, read_only: n.read_only, sha256: n.sha256,
+      bytes_lf: n.bytes_lf, bytes_crlf: n.bytes_crlf, lines: n.lines,
+      estimated_tokens: n.estimated_tokens, context_groups: [...n.context_groups],
+      budget: n.budget ? { ...n.budget } : null, in_degree: 0, out_degree: 0, health: "ok" as NodeHealth,
+    })),
+    ...keptVirtualNodes.map((vn) => ({
+      id: vn.id, type: vn.type, virtual: true, label: vn.label, path: null,
+      description: vn.description, is_anchor: false, read_only: false, sha256: null,
+      bytes_lf: null, bytes_crlf: null, lines: null, estimated_tokens: null,
+      context_groups: [], budget: null, in_degree: 0, out_degree: 0, health: "ok" as NodeHealth,
+    })),
+  ];
+  const nodesById = new Map(nodes.map((n) => [n.id, n]));
+  const readOnlyNodeIds = new Set(skeleton.nodes.filter((n) => n.read_only).map((n) => n.id));
+
+  const edgeWidth = Math.max(3, String(skeleton.structural_edges.length + delta.semantic_edges.length).length);
+  const edges: BundleEdge[] = [];
+  let edgeSeq = 1;
+  const nextEdgeId = (): string => `E-${String(edgeSeq++).padStart(edgeWidth, "0")}`;
+  for (const se of skeleton.structural_edges) {
+    edges.push({ id: nextEdgeId(), origin: "structural", source: se.source, target: se.target, relation: se.relation, severity: null, summary: `Referenced at line ${se.source_line}`, source_line: se.source_line });
+  }
+  for (const sem of delta.semantic_edges) {
+    edges.push({ id: nextEdgeId(), origin: "semantic", source: sem.source, target: sem.target, relation: sem.relation, severity: sem.severity, summary: sem.summary, source_line: null });
+  }
+
+  const bumpHealth = (nodeId: string, severity: Severity): void => {
+    const node = nodesById.get(nodeId);
+    if (node && HEALTH_RANK[severity] > HEALTH_RANK[node.health]) node.health = severity;
+  };
+  for (const edge of edges) {
+    const src = nodesById.get(edge.source);
+    const tgt = nodesById.get(edge.target);
+    if (src) src.out_degree += 1;
+    if (tgt) tgt.in_degree += 1;
+    if (edge.origin === "semantic" && edge.severity !== null) {
+      bumpHealth(edge.source, edge.severity);
+      bumpHealth(edge.target, edge.severity);
+    }
+  }
+
+  const fileLinesCache = new Map<string, string[] | null>();
+  const groundingSummary: GroundingSummary = { total_evidences: 0, verified: 0, auto_shifted: 0, unverified: 0, pruned_virtual_nodes: prunedVirtualNodes };
+  const findings: BundleFinding[] = [];
+
+  for (const df of skeleton.deterministic_findings) {
+    findings.push({
+      id: df.id,
+      fingerprint: computeFindingFingerprint("deterministic", df.category, df.node_ids, df.topic_key),
+      source: "deterministic", category: df.category, severity: df.severity, topic_key: df.topic_key,
+      title: df.title, summary: df.summary, node_ids: [...df.node_ids],
+      read_only_warning: df.node_ids.some((id) => readOnlyNodeIds.has(id)),
+      evidence: df.evidence.map((ev) => ({ path: ev.path, line_start: ev.line_start, line_end: ev.line_end, quote: ev.quote, grounding_status: "verified", original_lines: null })),
+      recommendation: df.recommendation,
+    });
+  }
+  for (const cf of delta.findings) {
+    const groundedEvidence = cf.evidence.map((ev) => {
+      const checked = verifyEvidenceOnDisk(ev, fileLinesCache, canonicalRepoRoot);
+      groundingSummary.total_evidences += 1;
+      groundingSummary[checked.grounding_status] += 1;
+      return checked;
+    });
+    findings.push({
+      id: cf.id,
+      fingerprint: computeFindingFingerprint("cognitive", cf.category, cf.node_ids, cf.topic_key),
+      source: "cognitive", category: cf.category, severity: cf.severity, topic_key: cf.topic_key,
+      title: cf.title, summary: cf.summary, node_ids: [...cf.node_ids],
+      read_only_warning: cf.node_ids.some((id) => readOnlyNodeIds.has(id)),
+      evidence: groundedEvidence, recommendation: cf.recommendation,
+    });
+  }
+
+  const counts: BundleCounts = { critical: 0, high: 0, medium: 0, low: 0, deterministic: 0, cognitive: 0 };
+  for (const f of findings) {
+    counts[f.severity] += 1;
+    counts[f.source] += 1;
+    for (const id of f.node_ids) bumpHealth(id, f.severity);
+  }
+
+  // Explicitly construct meta WITHOUT host-absolute repo_root (Spec 001 Section 3.6).
+  const payload: BundlePayload = {
+    schema_version: 1,
+    meta: {
+      generated_at: options.generatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      cog_audit_version: skeleton.meta.cog_audit_version,
+      profile_name: skeleton.meta.profile_name,
+      report_lang: options.reportLang ?? delta.report_lang ?? skeleton.meta.report_lang,
+      commit_ref: skeleton.meta.commit_ref,
+      branch: skeleton.meta.branch,
+      audit_summary: delta.audit_summary,
+      total_files: skeleton.meta.total_files,
+      total_bytes_lf: skeleton.meta.total_bytes_lf,
+      total_bytes_crlf: skeleton.meta.total_bytes_crlf,
+      total_lines: skeleton.meta.total_lines,
+      total_estimated_tokens: skeleton.meta.total_estimated_tokens,
+      counts,
+      grounding_summary: groundingSummary,
+    },
+    context_groups: skeleton.context_groups.map((cg) => ({ ...cg, node_ids: [...cg.node_ids] })),
+    nodes,
+    edges,
+    findings,
+    diff: null,
+  };
+  return { payload, diagnostics: [] };
+}

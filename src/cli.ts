@@ -2,17 +2,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, HELP_TEXT, getSingleFlag, parseFlags } from "./cli_args.ts";
-import { ProfileLoadError, collectRepository, type Skeleton } from "./collector.ts";
-import { loadProfile, toWslWindowsPath } from "./config.ts";
+import { printError, runBundle, runValidate } from "./cli_handlers.ts";
+import { ProfileLoadError, collectRepository } from "./collector.ts";
+import { toWslWindowsPath } from "./config.ts";
 import { discoverRepository } from "./discover.ts";
-import { groundAndMerge } from "./grounding.ts";
 import { DEFAULT_MAX_DEPTH } from "./presets/agentic_patterns.ts";
-import { loadDelta } from "./schema_delta.ts";
-import type { ValidationDiagnostic } from "./schema_profile.ts";
-
-function printError(message: string, wantsJson: boolean): void {
-  console.error(wantsJson ? JSON.stringify({ ok: false, error: message }) : `Error: ${message}`);
-}
 
 function runDiscover(args: string[]): number {
   const { parsed, error } = parseFlags(
@@ -173,170 +167,6 @@ function runCollect(args: string[]): number {
   }
 }
 
-function printValidationErrors(
-  diagnostics: readonly ValidationDiagnostic[],
-  header: string,
-  meta: Record<string, unknown>,
-  wantsJson: boolean,
-): void {
-  if (wantsJson) {
-    console.error(JSON.stringify({ ok: false, command: "validate", ...meta, errors: diagnostics }, null, 2));
-    return;
-  }
-  console.error(`${header} (${diagnostics.length} error(s)):`);
-  for (const d of diagnostics) {
-    const hint = d.allowed_values ? ` Allowed: ${d.allowed_values.join(", ")}` : "";
-    console.error(`  [${d.code}] ${d.json_path}: ${d.message}${hint}`);
-  }
-}
-
-function loadSkeletonFile(skeletonPath: string): { skeleton?: Skeleton; diagnostics: ValidationDiagnostic[] } {
-  let rawText: string;
-  try {
-    rawText = fs.readFileSync(skeletonPath, "utf8");
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unable to read skeleton file.";
-    return {
-      diagnostics: [{ code: "FILE_READ_ERROR", json_path: "$", message: `Failed to read skeleton '${skeletonPath}': ${message}` }],
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Malformed JSON.";
-    return {
-      diagnostics: [{ code: "INVALID_JSON", json_path: "$", message: `Invalid JSON in skeleton '${skeletonPath}': ${message}` }],
-    };
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { diagnostics: [{ code: "INVALID_SKELETON", json_path: "$", message: "Skeleton root must be a JSON object." }] };
-  }
-  const rec = parsed as Record<string, unknown>;
-  if (
-    rec.schema_version !== 1 ||
-    typeof rec.meta !== "object" ||
-    rec.meta === null ||
-    !Array.isArray(rec.nodes) ||
-    !Array.isArray(rec.structural_edges) ||
-    !Array.isArray(rec.deterministic_findings)
-  ) {
-    return {
-      diagnostics: [{ code: "INVALID_SKELETON", json_path: "$", message: "Skeleton is missing required v1 fields (meta, nodes, structural_edges, deterministic_findings)." }],
-    };
-  }
-  return { skeleton: parsed as Skeleton, diagnostics: [] };
-}
-
-function runValidateDelta(
-  deltaPathRaw: string,
-  skeletonPathRaw: string,
-  repoFlagValue: string | undefined,
-  wantsJson: boolean,
-): number {
-  const deltaPath = path.resolve(deltaPathRaw);
-  const skeletonPath = path.resolve(skeletonPathRaw);
-  const meta = { delta_path: deltaPath, skeleton_path: skeletonPath };
-
-  const loadedSkel = loadSkeletonFile(skeletonPath);
-  if (!loadedSkel.skeleton || loadedSkel.diagnostics.length > 0) {
-    printValidationErrors(loadedSkel.diagnostics, `Invalid skeleton '${skeletonPath}'`, meta, wantsJson);
-    return EXIT_FATAL;
-  }
-
-  const loadedDelta = loadDelta(deltaPath);
-  if (!loadedDelta.delta || loadedDelta.diagnostics.length > 0) {
-    printValidationErrors(loadedDelta.diagnostics, `Delta validation failed for '${deltaPath}'`, meta, wantsJson);
-    return EXIT_FATAL;
-  }
-
-  const repoRoot = repoFlagValue ? path.resolve(repoFlagValue) : loadedSkel.skeleton.meta.repo_root;
-  if (!repoRoot || !fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {
-    printError(`Repository path '${repoRoot || "(empty)"}' does not exist or is not a directory.`, wantsJson);
-    return EXIT_FATAL;
-  }
-
-  const { payload, diagnostics } = groundAndMerge(loadedSkel.skeleton, loadedDelta.delta, { repoRoot });
-  if (!payload || diagnostics.length > 0) {
-    printValidationErrors(diagnostics, `Delta grounding failed for '${deltaPath}'`, meta, wantsJson);
-    return EXIT_FATAL;
-  }
-
-  const gs = payload.meta.grounding_summary;
-  if (wantsJson) {
-    console.log(JSON.stringify({
-      ok: true,
-      command: "validate",
-      ...meta,
-      grounding_summary: gs,
-      counts: payload.meta.counts,
-      pruned_virtual_nodes: gs.pruned_virtual_nodes,
-      errors: [],
-    }, null, 2));
-  } else {
-    console.log(`Delta valid: ${deltaPath}`);
-    console.log(`Grounding: ${gs.verified} verified | ${gs.auto_shifted} auto_shifted | ${gs.unverified} unverified (total: ${gs.total_evidences}) | pruned virtual nodes: ${gs.pruned_virtual_nodes}`);
-    console.log(`Counts: critical=${payload.meta.counts.critical} high=${payload.meta.counts.high} medium=${payload.meta.counts.medium} low=${payload.meta.counts.low} (det=${payload.meta.counts.deterministic}, cog=${payload.meta.counts.cognitive})`);
-  }
-  return EXIT_OK;
-}
-
-function runValidate(args: string[]): number {
-  const { parsed, error } = parseFlags(
-    args,
-    new Set(["--profile", "--delta", "--skeleton", "--repo"]),
-    new Set(["--json", "--help"]),
-  );
-  if (error || !parsed) {
-    console.error(`Error: ${error ?? "Invalid arguments."}`);
-    return EXIT_USAGE;
-  }
-  if (parsed.booleans.has("--help")) { console.log(HELP_TEXT); return EXIT_OK; }
-
-  const wantsJson = parsed.booleans.has("--json");
-  const profileFlag = getSingleFlag(parsed, "--profile");
-  const deltaFlag = getSingleFlag(parsed, "--delta");
-  const skeletonFlag = getSingleFlag(parsed, "--skeleton");
-  const repoFlag = getSingleFlag(parsed, "--repo");
-  for (const f of [profileFlag, deltaFlag, skeletonFlag, repoFlag]) {
-    if (f.error) { console.error(`Error: ${f.error}`); return EXIT_USAGE; }
-  }
-
-  const hasProfile = profileFlag.value !== undefined;
-  const hasDeltaMode = deltaFlag.value !== undefined || skeletonFlag.value !== undefined || repoFlag.value !== undefined;
-  if (hasProfile && hasDeltaMode) {
-    console.error("Error: Cannot combine '--profile' with '--delta', '--skeleton', or '--repo'.");
-    return EXIT_USAGE;
-  }
-
-  if (hasDeltaMode) {
-    if (!deltaFlag.value || !skeletonFlag.value) {
-      console.error("Error: Delta validation requires both '--delta <path>' and '--skeleton <path>'.");
-      return EXIT_USAGE;
-    }
-    return runValidateDelta(deltaFlag.value, skeletonFlag.value, repoFlag.value, wantsJson);
-  }
-
-  if (!profileFlag.value) {
-    console.error("Error: Missing required flag '--profile <path>' (or '--delta <path> --skeleton <path>').");
-    return EXIT_USAGE;
-  }
-
-  const profilePath = path.resolve(profileFlag.value);
-  const { diagnostics } = loadProfile(profilePath);
-  if (diagnostics.length > 0) {
-    printValidationErrors(diagnostics, `Validation failed for '${profilePath}'`, { profile_path: profilePath }, wantsJson);
-    return EXIT_FATAL;
-  }
-
-  if (wantsJson) {
-    console.log(JSON.stringify({ ok: true, command: "validate", profile_path: profilePath, errors: [] }, null, 2));
-  } else {
-    console.log(`Profile valid: ${profilePath}`);
-  }
-  return EXIT_OK;
-}
-
 function main(argv: string[]): number {
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
     console.log(HELP_TEXT);
@@ -346,6 +176,7 @@ function main(argv: string[]): number {
   if (subcommand === "discover") return runDiscover(rest);
   if (subcommand === "collect") return runCollect(rest);
   if (subcommand === "validate") return runValidate(rest);
+  if (subcommand === "bundle") return runBundle(rest);
   console.error(`Error: Unknown subcommand '${subcommand}'. Run 'cog-audit --help' for usage.`);
   return EXIT_USAGE;
 }

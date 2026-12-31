@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cog-audit — Cognitive Architecture Viewer</title>
+  <style>/*__COG_AUDIT_CSS__*/</style>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="app-header">
+      <div class="header-row header-row-top">
+        <div class="identity-group">
+          <span class="wordmark">cog-audit</span>
+          <span id="meta-profile" class="meta-profile">Repository</span>
+          <span id="meta-branch-commit" class="meta-pill meta-mono"></span>
+          <span id="meta-timestamp" class="meta-text"></span>
+          <span id="meta-lang" class="meta-pill">en-US</span>
+        </div>
+        <div class="actions-group">
+          <input id="compare-file-input" type="file" accept=".html,text/html" hidden>
+          <button id="btn-compare-html" class="btn" type="button" title="Load a previous cog-audit.html snapshot to compare offline">Compare HTML...</button>
+          <button id="btn-copy-md" class="btn" type="button" title="Copy Markdown executive report honoring local triage">Copy Report (MD)</button>
+          <button id="btn-download-json" class="btn" type="button" title="Download embedded snapshot JSON">Download JSON</button>
+          <button id="btn-export-png" class="btn" type="button" title="Export active graph lens as PNG">Export PNG</button>
+          <button id="btn-theme-toggle" class="btn btn-icon" type="button" title="Toggle Dark / Light theme" aria-label="Toggle theme">Light</button>
+        </div>
+      </div>
+
+      <div class="header-row header-row-kpi">
+        <div class="kpi-group" id="kpi-severity-group" role="group" aria-label="Filter by severity">
+          <button class="kpi-pill kpi-critical" data-filter-severity="critical" type="button">Critical <span class="kpi-count" id="kpi-critical">0</span></button>
+          <button class="kpi-pill kpi-high" data-filter-severity="high" type="button">High <span class="kpi-count" id="kpi-high">0</span></button>
+          <button class="kpi-pill kpi-medium" data-filter-severity="medium" type="button">Medium <span class="kpi-count" id="kpi-medium">0</span></button>
+          <button class="kpi-pill kpi-low" data-filter-severity="low" type="button">Low <span class="kpi-count" id="kpi-low">0</span></button>
+        </div>
+        <span class="kpi-divider" aria-hidden="true"></span>
+        <div class="kpi-group" id="kpi-origin-group" role="group" aria-label="Filter by origin">
+          <button class="kpi-pill kpi-origin" data-filter-origin="deterministic" type="button">Deterministic <span class="kpi-count" id="kpi-deterministic">0</span></button>
+          <button class="kpi-pill kpi-origin" data-filter-origin="cognitive" type="button">Cognitive <span class="kpi-count" id="kpi-cognitive">0</span></button>
+        </div>
+        <span class="kpi-divider" aria-hidden="true"></span>
+        <div class="trust-anchor">
+          <button id="grounding-badge" class="trust-badge" type="button" aria-expanded="false" aria-controls="grounding-popover">100% Grounded</button>
+          <div id="grounding-popover" class="popover" hidden role="dialog" aria-label="Grounding verification breakdown">
+            <div class="popover-title">Evidence Grounding Breakdown</div>
+            <div id="grounding-breakdown" class="popover-grid"></div>
+          </div>
+        </div>
+        <button id="active-diff-pill" class="diff-pill" type="button" hidden></button>
+        <span id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></span>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <section id="canvas-pane" class="canvas-pane" aria-label="Interactive cognitive graph">
+        <div class="canvas-toolbar">
+          <div class="lens-group" role="tablist" aria-label="Graph lenses">
+            <button class="lens-btn active" data-lens="risk" type="button" role="tab" aria-selected="true" title="Shortcut: 1">Risk</button>
+            <button class="lens-btn" data-lens="isolation" type="button" role="tab" aria-selected="false" title="Shortcut: 2">Isolation &amp; Context</button>
+            <button class="lens-btn" data-lens="budget" type="button" role="tab" aria-selected="false" title="Shortcut: 3">Budget Heatmap</button>
+            <button class="lens-btn" data-lens="topology" type="button" role="tab" aria-selected="false" title="Shortcut: 4">Full Topology</button>
+          </div>
+
+          <div class="canvas-controls">
+            <div class="search-wrap">
+              <input id="graph-search" class="search-input" type="search" placeholder="Search nodes (/ or Ctrl+K)" aria-label="Search graph nodes" autocomplete="off">
+              <div id="search-results" class="search-results" hidden></div>
+            </div>
+            <select id="layout-select" class="select-compact" aria-label="Graph layout">
+              <option value="breadthfirst">Hierarchical DAG</option>
+              <option value="concentric">Concentric</option>
+              <option value="cose">Clustered</option>
+            </select>
+            <button id="btn-fit-top" class="btn btn-compact" type="button" title="Fit visible graph to viewport">Fit</button>
+          </div>
+        </div>
+
+        <div id="topology-controls" class="sub-toolbar" hidden>
+          <div class="chip-group" aria-label="Hop depth from anchors">
+            <span class="sub-label">Depth:</span>
+            <button class="chip-btn active" data-depth="all" type="button">All</button>
+            <button class="chip-btn" data-depth="1" type="button">Depth 1</button>
+            <button class="chip-btn" data-depth="2" type="button">Depth 2</button>
+            <button class="chip-btn" data-depth="3" type="button">Depth 3</button>
+          </div>
+          <div id="edge-type-chips" class="chip-group" aria-label="Edge type visibility"></div>
+        </div>
+
+        <div class="canvas-stage">
+          <div id="cy" class="cy-container"></div>
+
+          <div id="risk-empty-state" class="empty-overlay" hidden>
+            <div class="empty-card">
+              <div class="empty-title">No cognitive risk edges detected in this snapshot.</div>
+              <p class="empty-subtitle">Switch to another lens to inspect structural dependencies, context groups, or file budgets.</p>
+              <div class="empty-actions">
+                <button class="btn btn-primary" data-switch-lens="topology" type="button">Full Topology</button>
+                <button class="btn" data-switch-lens="budget" type="button">Budget Heatmap</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="blast-radius-bar" class="blast-bar" hidden>
+            <span class="blast-label">Blast Radius:</span>
+            <span id="blast-node-name" class="blast-node"></span>
+            <button class="btn btn-compact" data-blast-mode="1" type="button">1-hop</button>
+            <button class="btn btn-compact" data-blast-mode="2" type="button">2-hop</button>
+            <button class="btn btn-compact" data-blast-mode="all" type="button">All</button>
+            <button class="btn btn-compact" data-blast-mode="reset" type="button">Reset (Esc)</button>
+          </div>
+
+          <div class="legend-dock">
+            <button id="legend-toggle" class="btn btn-compact" type="button" aria-expanded="false" aria-controls="legend-body">Legend</button>
+            <div id="legend-body" class="legend-body" hidden>
+              <div class="legend-section">
+                <div class="legend-heading">Node Shapes</div>
+                <div class="legend-grid">
+                  <span>&#x2B23; architecture_rule (bold = anchor)</span>
+                  <span>&#x25A2; persona</span>
+                  <span>&#x25AC; skill</span>
+                  <span>&#x2302; playbook / workflow</span>
+                  <span>&#x25AD; spec ([RO] = read-only)</span>
+                  <span>&#x2BC3; tool_dep</span>
+                  <span>&#x25C7; state_artifact</span>
+                  <span>&#x250A; gap_virtual (dashed crimson)</span>
+                  <span>&#x25EF; doc</span>
+                </div>
+              </div>
+              <div class="legend-section">
+                <div class="legend-heading">Edge Relations</div>
+                <div class="legend-grid">
+                  <span><i class="swatch sw-contradicts"></i> contradicts (solid crimson)</span>
+                  <span><i class="swatch sw-writes"></i> writes_conflict (thick dark red)</span>
+                  <span><i class="swatch sw-quarantine"></i> quarantined_from (dashed orange)</span>
+                  <span><i class="swatch sw-overlaps"></i> overlaps (solid amber, 2-way)</span>
+                  <span><i class="swatch sw-drifts"></i> drifts_from (dotted purple)</span>
+                  <span><i class="swatch sw-missing"></i> missing_coverage (dotted crimson)</span>
+                  <span><i class="swatch sw-structural"></i> depends_on / triggers / references</span>
+                </div>
+              </div>
+              <div class="legend-section" id="legend-budget-note">
+                <div class="legend-heading">Budget Heatmap</div>
+                <div class="legend-grid">
+                  <span><i class="swatch sw-b-ok"></i> &lt;70%</span>
+                  <span><i class="swatch sw-b-sky"></i> 70–84%</span>
+                  <span><i class="swatch sw-b-warn"></i> 85–100%</span>
+                  <span><i class="swatch sw-b-over"></i> &gt;100%</span>
+                  <span><i class="swatch sw-b-exempt"></i> Exempt / None</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="zoom-dock">
+            <button id="btn-zoom-in" class="btn btn-compact" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button id="btn-zoom-out" class="btn btn-compact" type="button" title="Zoom out" aria-label="Zoom out">&minus;</button>
+            <button id="btn-zoom-fit" class="btn btn-compact" type="button" title="Fit graph">Fit</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="split-divider" class="split-divider" role="separator" aria-orientation="vertical" aria-label="Resize graph and panel" tabindex="0"></div>
+
+      <aside id="side-pane" class="side-pane" aria-label="Audit inspector panels">
+        <nav class="panel-tabs" role="tablist" aria-label="Side panel tabs">
+          <button class="tab-btn active" data-tab="findings" type="button" role="tab" aria-selected="true">Findings</button>
+          <button class="tab-btn" data-tab="inspector" type="button" role="tab" aria-selected="false">Node Inspector</button>
+          <button class="tab-btn" data-tab="budgets" type="button" role="tab" aria-selected="false">Budgets &amp; Inventory</button>
+          <button class="tab-btn" data-tab="diff" type="button" role="tab" aria-selected="false">Diff</button>
+        </nav>
+
+        <div class="panel-content">
+          <section id="tab-findings" class="tab-panel active" role="tabpanel"></section>
+          <section id="tab-inspector" class="tab-panel" role="tabpanel" hidden></section>
+          <section id="tab-budgets" class="tab-panel" role="tabpanel" hidden></section>
+          <section id="tab-diff" class="tab-panel" role="tabpanel" hidden></section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="md-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="md-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="md-modal-title" class="modal-title">Markdown Report Export</h2>
+        <button id="btn-md-close" class="btn btn-compact" type="button" aria-label="Close modal">Close</button>
+      </div>
+      <p class="modal-hint">Direct clipboard write was blocked by the browser. The report below is pre-selected — press <strong>Ctrl+C</strong> or download as a file.</p>
+      <textarea id="md-modal-textarea" class="modal-textarea" readonly></textarea>
+      <div class="modal-footer">
+        <button id="btn-md-download" class="btn btn-primary" type="button">Download .md</button>
+        <button id="btn-md-select" class="btn" type="button">Select All</button>
+      </div>
+    </div>
+  </div>
+
+  <script id="cog-audit-data" type="application/json">__COG_AUDIT_JSON__</script>
+  <script>/*__COG_AUDIT_CYTOSCAPE__*/</script>
+  <script>/*__COG_AUDIT_JS__*/</script>
+</body>
+</html>

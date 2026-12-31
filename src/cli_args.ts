@@ -11,12 +11,14 @@ Usage:
   cog-audit collect  --repo <dir> [--profile <path>] [--out <dir>] [--report-lang <bcp47>] [--json]
   cog-audit validate --profile <path> [--json]
   cog-audit validate --delta <path> --skeleton <path> [--repo <dir>] [--json]
+  cog-audit bundle   --skeleton <path> --delta <path> [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]
   cog-audit --help
 
 Subcommands:
   discover   Scan a target repository safely without a profile and emit repo-map.json.
   collect    Run Stage 1 deterministic collection, reference extraction, and corpus packing.
   validate   Validate a .cog-audit.json profile or a Stage 2 delta.json (with Tier 1/2 grounding).
+  bundle     Ground, diff (optional), and assemble a single-file offline cog-audit.html viewer.
 
 Exit codes:
   0  Command succeeded

@@ -182,14 +182,14 @@
     const resolvedHtml = "<div class=\"diff-section\"><div class=\"insight-title\">Resolved Findings (" + diff.resolved.length + ")</div>" +
       (diff.resolved.length === 0 ? "<div class=\"meta-text\">None</div>"
         : "<div class=\"conn-list\">" + diff.resolved.map((f) =>
-            "<div class=\"conn-item\" style=\"cursor:default\"><span><strong class=\"mono\">" + esc(f.id) + "</strong> " + esc(f.title) + "</span>" +
+            "<div class=\"conn-item\" style=\"cursor:default\" title=\"" + esc(f.id + ": " + f.title) + "\"><span><strong class=\"mono\">" + esc(f.id) + "</strong> " + esc(f.title) + "</span>" +
             "<span class=\"badge b-resolved\">" + esc(f.severity.toUpperCase()) + "</span></div>"
           ).join("") + "</div>") + "</div>";
 
     const newHtml = "<div class=\"diff-section\"><div class=\"insight-title\">New Findings (" + diff.new.length + ")</div>" +
       (diff.new.length === 0 ? "<div class=\"meta-text\">None</div>"
         : "<div class=\"conn-list\">" + diff.new.map((f) =>
-            "<button class=\"conn-item\" type=\"button\" data-diff-finding=\"" + esc(f.id) + "\">" +
+            "<button class=\"conn-item\" type=\"button\" data-diff-finding=\"" + esc(f.id) + "\" title=\"" + esc(f.id + ": " + f.title) + "\">" +
             "<span><strong class=\"mono\">" + esc(f.id) + "</strong> " + esc(f.title) + "</span>" +
             "<span class=\"badge b-" + esc(f.severity) + "\">" + esc(f.severity.toUpperCase()) + "</span></button>"
           ).join("") + "</div>") + "</div>";
@@ -200,7 +200,7 @@
             const sevTag = f.severity_changed
               ? "<span class=\"badge b-drift\">" + esc(f.previous_severity) + " &rarr; " + esc(f.severity) + "</span>"
               : "<span class=\"badge b-" + esc(f.severity) + "\">" + esc(f.severity.toUpperCase()) + "</span>";
-            return "<button class=\"conn-item\" type=\"button\" data-diff-finding=\"" + esc(f.id) + "\">" +
+            return "<button class=\"conn-item\" type=\"button\" data-diff-finding=\"" + esc(f.id) + "\" title=\"" + esc(f.id + ": " + f.title) + "\">" +
               "<span><strong class=\"mono\">" + esc(f.id) + "</strong> " + esc(f.title) + "</span>" + sevTag + "</button>";
           }).join("") + "</div>") + "</div>";
 
@@ -217,12 +217,12 @@
           metricRows + "</tbody></table></div>") +
       "<div class=\"insight-grid\" style=\"margin-top:8px\">" +
         "<div><div class=\"sub-label\">Nodes Added (" + diff.nodes_added.length + ")</div>" +
-          (diff.nodes_added.length === 0 ? "<span class=\"meta-text\">None</span>" : diff.nodes_added.map((n) => "<div class=\"meta-text mono\">+ " + esc(n.id) + "</div>").join("")) + "</div>" +
+          (diff.nodes_added.length === 0 ? "<span class=\"meta-text\">None</span>" : diff.nodes_added.map((n) => "<div class=\"meta-text mono\" title=\"" + esc(n.label + (n.path ? " (" + n.path + ")" : "") + " [" + n.id + "]") + "\">+ " + esc(n.id) + "</div>").join("")) + "</div>" +
         "<div><div class=\"sub-label\">Nodes Removed (" + diff.nodes_removed.length + ")</div>" +
-          (diff.nodes_removed.length === 0 ? "<span class=\"meta-text\">None</span>" : diff.nodes_removed.map((n) => "<div class=\"meta-text mono\">&minus; " + esc(n.id) + "</div>").join("")) + "</div>" +
+          (diff.nodes_removed.length === 0 ? "<span class=\"meta-text\">None</span>" : diff.nodes_removed.map((n) => "<div class=\"meta-text mono\" title=\"" + esc(n.label + (n.path ? " (" + n.path + ")" : "") + " [" + n.id + "]") + "\">&minus; " + esc(n.id) + "</div>").join("")) + "</div>" +
       "</div></div>";
 
-    const mkEdgeLine = (sign, e) => "<div class=\"meta-text mono\">" + sign + " [" + esc(e.origin) + "] " + esc(e.source) + " &mdash;(" + esc(e.relation) + ")&rarr; " + esc(e.target) + "</div>";
+    const mkEdgeLine = (sign, e) => "<div class=\"meta-text mono\" title=\"" + esc("[" + e.origin + "] " + e.source + " -> " + e.target + " (" + e.relation + ")") + "\">" + sign + " [" + esc(e.origin) + "] " + esc(e.source) + " &mdash;(" + esc(e.relation) + ")&rarr; " + esc(e.target) + "</div>";
     const topoHtml = "<div class=\"diff-section\"><div class=\"insight-title\">Topology Delta Summary</div>" +
       "<div class=\"sub-label\">Edges Added (" + diff.edges_added.length + ")</div>" +
       (diff.edges_added.length === 0 ? "<div class=\"meta-text\">None</div>" : diff.edges_added.map((e) => mkEdgeLine("+", e)).join("")) +

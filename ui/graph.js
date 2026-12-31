@@ -64,8 +64,9 @@
       {
         selector: "node.compound",
         style: {
-          "text-valign": "top", "text-halign": "center", "text-margin-y": -6,
-          "font-size": 11, "font-weight": 700, padding: 18, shape: "round-rectangle",
+          "text-valign": "top", "text-halign": "center", "text-margin-y": -8,
+          "text-wrap": "wrap", "text-max-width": 280,
+          "font-size": 11, "font-weight": 700, padding: 20, shape: "round-rectangle",
           "background-color": p.coBg, "border-color": p.coBorder, "border-width": 2, "border-style": "solid",
         },
       },
@@ -107,7 +108,7 @@
   function makeEdgeEl(e, cls) {
     return {
       group: "edges", classes: cls || "",
-      data: { id: e.id, source: e.source, target: e.target, relation: e.relation, origin: e.origin, severity: e.severity, summary: e.summary },
+      data: { id: e.id, source: e.source, target: e.target, relation: e.relation, origin: e.origin, severity: e.severity, summary: e.summary, sourceLine: e.source_line },
     };
   }
 
@@ -165,7 +166,7 @@
         elements.push({
           group: "nodes",
           classes: g.mode === "co_loaded" ? "compound" : "compound compound-exclusive",
-          data: { id: "cg:" + g.name, displayLabel: g.name + " [" + (g.mode === "co_loaded" ? "CO-LOADED" : "MUTUALLY EXCLUSIVE") + "]", size: 36 },
+          data: { id: "cg:" + g.name, groupName: g.name, displayLabel: g.name + " [" + (g.mode === "co_loaded" ? "CO-LOADED" : "MUTUALLY EXCLUSIVE") + "]", size: 36 },
         });
       });
       const isoEdges = allEdges.filter((e) => ISOLATION_EDGES.has(e.relation));
@@ -262,6 +263,7 @@
     layoutSel.value = chosenLayout;
 
     cy.elements().remove();
+    if (C.tooltip) C.tooltip.hide();
     if (built.elements.length > 0) {
       cy.add(built.elements);
       runLayout(chosenLayout);
@@ -272,7 +274,9 @@
     const node = C.state.nodesById.get(nodeId);
     const bar = document.getElementById("blast-radius-bar");
     if (!node) { bar.hidden = true; return; }
-    document.getElementById("blast-node-name").textContent = node.label;
+    const nameEl = document.getElementById("blast-node-name");
+    nameEl.textContent = node.label;
+    nameEl.title = node.label + (node.path ? " (" + node.path + ")" : node.virtual ? " (virtual)" : "");
     bar.hidden = false;
   }
 
@@ -349,7 +353,7 @@
       ).slice(0, 12);
       if (matches.length === 0) { list.hidden = true; return; }
       list.innerHTML = matches.map((n) =>
-        "<button class=\"search-item\" type=\"button\" data-pick-node=\"" + C.ui.esc(n.id) + "\">" +
+        "<button class=\"search-item\" type=\"button\" data-pick-node=\"" + C.ui.esc(n.id) + "\" title=\"" + C.ui.esc(n.label + " — " + (n.path || n.id)) + "\">" +
         "<strong>" + C.ui.esc(n.label) + "</strong><span class=\"s-path mono\">" + C.ui.esc(n.path || n.id) + "</span></button>"
       ).join("");
       list.hidden = false;
@@ -378,7 +382,8 @@
   }
 
   function init() {
-    cy = window.cytoscape({ container: document.getElementById("cy"), elements: [], style: buildStyles(), wheelSensitivity: 0.25 });
+    cy = window.cytoscape({ container: document.getElementById("cy"), elements: [], style: buildStyles() });
+    if (C.tooltip) C.tooltip.bind(cy);
     cy.on("tap", "node", (evt) => {
       if (evt.target.hasClass("compound")) return;
       const id = evt.target.id();
@@ -424,6 +429,7 @@
         document.getElementById("grounding-popover").hidden = true;
         document.getElementById("grounding-badge").setAttribute("aria-expanded", "false");
         document.getElementById("search-results").hidden = true;
+        if (C.tooltip) C.tooltip.hide();
         clearBlastRadius();
         cy.elements().unselect();
         return;

@@ -390,7 +390,7 @@ describe("bundler (Stage 3c)", () => {
 
   test("every authored file under ui/ is <= 500 lines, UTF-8 no BOM, LF, and offline", () => {
     const uiDir = path.resolve(import.meta.dir, "..", "ui");
-    const authored = ["template.html", "styles.css", "graph.js", "panels.js", "diff_export.js"];
+    const authored = ["template.html", "styles.css", "tooltip.js", "graph.js", "panels.js", "diff_export.js"];
     for (const file of authored) {
       const full = path.join(uiDir, file);
       const buf = fs.readFileSync(full);
@@ -402,6 +402,10 @@ describe("bundler (Stage 3c)", () => {
       expect(text).not.toMatch(/\bfetch\s*\(/);
       expect(text).not.toMatch(/https?:\/\//i);
     }
+    const graphText = fs.readFileSync(path.join(uiDir, "graph.js"), "utf8");
+    expect(graphText).not.toContain("wheelSensitivity");
+    const tooltipLines = fs.readFileSync(path.join(uiDir, "tooltip.js"), "utf8").replace(/\n$/, "").split("\n").length;
+    expect(tooltipLines).toBeLessThanOrEqual(200);
     expect(fs.existsSync(path.join(uiDir, "vendor", "cytoscape.min.js"))).toBe(true);
   });
 });

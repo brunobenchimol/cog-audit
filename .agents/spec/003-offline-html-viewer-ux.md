@@ -18,6 +18,7 @@ This specification defines the complete user experience, visual grammar, interac
 2. **Modular Authored Source (`<= 500L` per file):** Front-end assets live cleanly separated under `ui/` and are inlined by `src/bundler.ts`:
    - `ui/template.html` (`<= 500` lines) — Semantic layout shell & embedded `<script id="cog-audit-data" type="application/json">` mount.
    - `ui/styles.css` (`<= 500` lines) — Design tokens (Dark default + Light theme), split-pane layout, responsive components.
+   - `ui/tooltip.js` (`<= 200` lines) — Viewport-clamped floating hover tooltips and inline node/group/edge legend explanations.
    - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layouts, Blast Radius, PNG export.
    - `ui/panels.js` (`<= 500` lines) — Findings report, Node Inspector, Budgets & Inventory, bidirectional sync, `localStorage` triage.
    - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer, client-side `Compare HTML...` (`FileReader`), Markdown & JSON exporters.
@@ -215,7 +216,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 
 ### Acceptance Criteria (Spec 003)
 Before Spec 003 moves from `Approved` to `Implemented`:
-1. Every authored file in `ui/` (`template.html`, `styles.css`, `graph.js`, `panels.js`, `diff_export.js`) is **`<= 500` lines**.
+1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `graph.js`, `panels.js`, `diff_export.js`) is **`<= 500` lines**.
 2. Bundled `cog-audit.html` opens cleanly via `file://` with **zero console errors** and **zero network requests** in browser DevTools.
 3. All 4 lenses render cleanly on a 30–50 node graph (including compound clusters in Lens 2 and Budget Heatmap in Lens 3) without hub-node overlap in default Lens 1 (`Risk`).
 4. Bidirectional sync works in both directions (Finding ↔ Graph, Node Inspector ↔ Graph, Inventory Row ↔ Graph).

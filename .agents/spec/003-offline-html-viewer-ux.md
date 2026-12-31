@@ -2,8 +2,8 @@
 
 - **Spec ID:** `003`
 - **Status:** Implemented
-- **Target Version:** `v0.1.1`
-- **Date:** 2026-12-30
+- **Target Version:** `v0.1.2`
+- **Date:** 2026-12-31
 - **Related ADRs:** ADR-006, ADR-007, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
 
@@ -21,8 +21,9 @@ This specification defines the complete user experience, visual grammar, interac
    - `ui/tooltip.js` (`<= 200` lines) — Viewport-clamped floating hover tooltips and inline node/group/edge legend explanations.
    - `ui/layouts.js` (`<= 500` lines, added in `v0.1.1`) — Dedicated deterministic graph layout engines (Lens 2 non-overlapping partitioned compound grid, Lens 4 concentric/radial-by-depth from anchors, and helper geometry).
    - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layout dispatch, Blast Radius, PNG export.
-   - `ui/panels.js` (`<= 500` lines) — Findings report, Node Inspector, Budgets & Inventory, bidirectional sync, `localStorage` triage.
-   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer, client-side `Compare HTML...` (`FileReader`), Markdown & JSON exporters.
+   - `ui/panels.js` (`<= 500` lines) — Findings report (with per-card `Copy`), Node Inspector, Budgets & Inventory, bidirectional sync, `localStorage` triage.
+   - `ui/diff_engine.js` (`<= 240` lines, added in `v0.1.2`) — Client-side HTML payload extraction (`DOMParser`), deterministic snapshot diff, and 1-to-N `likely_ongoing` pairing heuristic (100% parity with `src/diff.ts` + `src/diff_matching.ts`).
+   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer, client-side `Compare HTML...` (`FileReader`), full-report & single-finding Markdown and JSON exporters.
    - `ui/vendor/cytoscape.min.js` — Vendored Cytoscape.js library (sole exception to the 500-line rule).
 3. **`en-US` UI Chrome:** Every header, tab label, lens name, button, tooltip, badge, empty state, and column heading MUST be strictly `en-US`. Finding prose renders as provided in `payload.findings[]` (honoring `report_lang`), and quotes render verbatim.
 4. **Safe Embedded Payload:** JSON inside `<script id="cog-audit-data" type="application/json">` MUST escape `<` as `\u003c` and MUST NOT leak host-absolute paths.
@@ -65,7 +66,7 @@ This specification defines the complete user experience, visual grammar, interac
 ## 3. Executive Header & Grounding Trust Strip
 
 ### Row 1 — Identity & Actions
-- **Left:** `cog-audit` wordmark, `meta.profile_name`, branch + short `commit_ref` pill, formatted `generated_at`, and `report_lang` pill.
+- **Left:** `cog-audit` wordmark, `meta.profile_name`, **prominent Git ref / tag badge (`v0.1.2`)** (`#meta-branch-commit` at `13px`, semibold, high-contrast pill showing `branch@commit_ref` or `@commit_ref` when detached, plus a dedicated accent `#meta-git-tag` pill when `meta.git_tag` is non-null; full branch, SHA, tag, and `meta.commit_subject` in `title` hover tooltip), formatted `generated_at`, and `report_lang` pill.
 - **Right (Quick Actions):**
   1. **`Compare HTML...`** — Triggers hidden `<input type="file" accept=".html,text/html">` to load any previous `cog-audit.html` offline via `FileReader` and immediately compute/render the `Diff` tab without re-running the CLI.
   2. **`Copy Report (MD)`** — Copies clean Markdown executive report (respecting `localStorage` triage).
@@ -81,7 +82,7 @@ This specification defines the complete user experience, visual grammar, interac
   - **Amber (`Grounded · N Auto-shifted`):** `unverified === 0 && auto_shifted > 0`.
   - **Red (`N Unverified Evidence`):** `unverified > 0`.
   - Hovering or clicking opens a compact breakdown popover: `Verified: X | Auto-shifted: Y | Unverified: Z | Pruned Virtual Nodes: W`.
-- **Active Diff Pill (when `--compare` or `Compare HTML...` is loaded):** Shows `+N New · ✓R Resolved · =P Persistent`; clicking jumps directly to the `Diff` tab.
+- **Active Diff Pill (when `--compare` or `Compare HTML...` is loaded):** Shows `+N New · ~L Likely Ongoing · ✓R Resolved · =P Persistent` (omitting `~L` when `0` if desired, or compact summary); clicking jumps directly to the `Diff` tab.
 
 ---
 
@@ -92,7 +93,7 @@ This specification defines the complete user experience, visual grammar, interac
 | Lens | Default? | Visible Nodes | Visible Edges | Primary Layout |
 | :--- | :---: | :--- | :--- | :--- |
 | **1. Risk** | **YES** | Only nodes with `health != "ok"` + anchored `gap_virtual` / `state_artifact` nodes + endpoints of risk edges; default filter includes **semantic risks + `high`/`critical` deterministic findings only**, with an opt-in checkbox toggle (`Include low/medium deterministic`) | Only `origin === "semantic"` risk edges (`contradicts`, `overlaps`, `drifts_from`, `missing_coverage`, `quarantined_from`, `writes_conflict`) | `cose` / `breadthfirst` (compact) |
-| **2. Isolation & Context** | No | All concrete nodes in `context_groups` wrapped inside **Cytoscape Compound Parent Boxes** (`CO-LOADED` solid blue-border container vs. `MUTUALLY EXCLUSIVE` dashed slate container) + involved `state_artifact` nodes | `quarantined_from`, `overlaps`, `writes_conflict`, `contradicts` | Non-overlapping partitioned compound grid (`ui/layouts.js`) |
+| **2. Isolation & Context** | No | All concrete nodes in `context_groups` wrapped inside **Cytoscape Compound Parent Boxes** (`CO-LOADED` solid blue-border container vs. `MUTUALLY EXCLUSIVE` dashed slate container; hover tooltip surfaces `anchor_inheritance`: `inherited` / `isolated` when explicitly set) + involved `state_artifact` nodes | `quarantined_from`, `overlaps`, `writes_conflict`, `contradicts` | Non-overlapping partitioned compound grid (`ui/layouts.js`) |
 | **3. Budget Heatmap** | No | All concrete nodes; node size scaled linearly between `28px` and `68px` by `bytes_crlf`; fill color mapped by `budget.utilization_pct` (`<70%` green, `70–84%` sky, `85–100%` amber, `>100%` crimson). When no budget rules are configured, render a clean fallback banner and apply a raw-size (`bytes_crlf`) shading ramp | Background edges **hidden by default**; show incident neighborhood edges only on hover/select | `concentric` (sorted by utilization/bytes) |
 | **4. Full Topology** | No | All concrete and virtual nodes (filterable by hop depth from anchors: `All | Depth 1 | Depth 2 | Depth 3`) | All `structural` + `semantic` edges (with individual edge-type toggle chips); muted (`opacity <= 0.12`) until hover/select | Concentric/radial-by-depth from anchors (`ui/layouts.js`) |
 
@@ -137,7 +138,7 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 - **Filter Bar:** Multi-criteria inline filters for `Severity`, `Category`, `Origin (Deterministic / Cognitive)`, `Grounding (All / Auto-shifted / Unverified)`, `Triage Status`, and (when diff is active) `Diff Status (New / Persistent / Resolved)`. Includes a `Reset Filters` link and match count (`Showing X of Y`).
 - **Collapsible Executive Summary Box (`v0.1.1`):** Displays `meta.audit_summary` collapsed to 3–4 lines by default with a `Show full summary` toggle.
 - **Finding Card Structure:**
-  1. **Header Row:** Severity pill, Category tag, Origin badge (`Deterministic` vs `Cognitive`), Finding ID (`F-001` / `D-001`), optional Diff badge (`NEW` / `PERSISTENT`), and Grounding status pill (`Verified` / `Auto-shifted` / `[UNVERIFIED_EVIDENCE]`).
+  1. **Header Row:** Severity pill, Category tag, Origin badge (`Deterministic` vs `Cognitive`), Finding ID (`F-001` / `D-001`), optional Diff badge (`NEW` / `PERSISTENT`), Grounding status pill (`Verified` / `Auto-shifted` / `[UNVERIFIED_EVIDENCE]`), and a compact **`Copy` action button (`v0.1.2`)** (`stopPropagation()` so it does not trigger graph zoom) that copies clean Markdown for that single finding with brief `Copied!` confirmation and modal fallback when clipboard access is blocked under `file://`.
   2. **Title & Summary:** Clear prose in `report_lang`.
   3. **Node Chips:** Clickable chips for each `node_id` in `finding.node_ids`. Clicking a chip pans/zooms the graph to that node (auto-switching lens if hidden) and opens `Node Inspector`.
   4. **Read-Only Guardrail Banner:** If `finding.read_only_warning === true`, display a prominent amber callout: *"Involves read-only synced spec(s) — apply fixes upstream or in referencing instruction files, not directly inside read-only files."*
@@ -171,10 +172,11 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 ### Tab 4: `Diff`
 - **Empty State (when no baseline is loaded):** Concise explanation + prominent **`Load Previous cog-audit.html...`** button invoking the same offline `FileReader` comparator as the header action.
 - **Populated State (from CLI `--compare` OR client-side `Compare HTML...`):**
-  - **Comparison Header:** `Baseline: <prev.commit_ref> (<prev.generated_at>)` → `Current: <curr.commit_ref> (<curr.generated_at>)` + `Clear Comparison` button (for client-side loads).
-  - **Summary Cards:** `Resolved (green)` | `New (red)` | `Persistent (slate)` counts.
+  - **Comparison Header (`v0.1.2`):** Human-friendly Git labels showing `git_tag (commit_ref)` when tagged (or `branch@commit_ref`) for **Baseline → Current** plus truncated `commit_subject` (`<= 72` chars, full subject in `title` tooltip), degrading cleanly for legacy `v0.1.0`/`v0.1.1` snapshots where `git_tag`/`commit_subject` are absent/`null`, alongside `Clear Comparison` (for client-side loads).
+  - **Clickable Summary Filter Pills (`v0.1.2`):** 4 pills — `Resolved (N)` (green) | `Likely Ongoing (N)` (amber/purple) | `New (N)` (red) | `Persistent (N)` (slate). Clicking filters or expands/scrolls cleanly to the corresponding section.
   - **Finding Delta Lists:**
     - `Resolved Findings` (rendered cleanly from baseline metadata so engineers confirm what disappeared);
+    - **`Likely Ongoing / Renamed (N)` (`v0.1.2`):** Collapsed-by-default `<details>` block positioned **directly below `Resolved`**, explaining probable carryover under renamed `topic_key` or split cards. Each paired row is compact (1 line, no duplicated evidence walls): `F-007 (prev) · drift → F-002, F-003 (1→2 split · Jaccard 0.67)` plus a severity delta badge when `severity_changed`. Clicking any current finding chip switches to `Findings`, scrolls to that card, and zooms the graph to its nodes;
     - `New Findings` (clickable cards jumping straight to the Finding & Graph);
     - `Persistent Findings` (noting any severity escalation/de-escalation).
   - **Node Metric Deltas Table:** Lists concrete files whose `bytes_crlf` or `lines` changed between snapshots (`+1,240 B` red / `-420 B` green) plus `Nodes Added` and `Nodes Removed`.
@@ -182,13 +184,13 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 
 ---
 
-## 6. Offline Exporters & Client-Side Diff Parity (`ui/diff_export.js`)
+## 6. Offline Exporters & Client-Side Diff Parity (`ui/diff_engine.js` & `ui/diff_export.js`)
 
-### 6.1 Client-Side `Compare HTML...` Parity
+### 6.1 Client-Side `Compare HTML...` Parity (`ui/diff_engine.js`)
 - Reads the selected `.html` file via `FileReader.readAsText()`.
 - Extracts `<script id="cog-audit-data" type="application/json">...</script>` via DOMParser (never `eval()` or `innerHTML` script execution).
 - Validates `schema_version === 1`.
-- Computes `resolved`, `new`, `persistent`, `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` matching rules** defined in Spec 001 Section 8, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
+- Computes `resolved`, `likely_ongoing`, `new`, `persistent`, `baseline_meta` (including `commit_subject` and `git_tag`), `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` and 1-to-N `likely_ongoing` matching rules** (Jaccard `>= 0.5`, strict-subset split rule, stopwords) implemented in `src/diff.ts` + `src/diff_matching.ts`, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
 
 ### 6.2 `Copy Report (MD)` Format
 Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or RFCs:
@@ -198,6 +200,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
   - Findings triaged as **`False Positive`** in `localStorage` are **omitted** from the main findings list (with a 1-line footer count: `*N findings suppressed as False Positive during local triage.*`).
   - Findings triaged as **`Accepted Risk`** or **`Fixed`** include an inline `[Accepted Risk]` / `[Fixed]` tag beside their title.
 - Grouped findings (`Critical` → `High` → `Medium` → `Low`) with affected paths, `path:Lstart-Lend` citations, blockquote verbatim quotes, and recommendations.
+- **Per-Card Single-Finding Markdown (`v0.1.2`):** Each finding card header `Copy` button copies clean Markdown for that single finding (ID, severity, category, origin, title, triage status if not `Open`, affected nodes, read-only warning if set, summary, verbatim evidence block with paths/lines, and recommendation), reusing the same clipboard + modal `<textarea>` fallback under `file://`.
 - **Clipboard Fallback:** Uses `navigator.clipboard.writeText()`. If unavailable under restricted `file://` origins, opens a lightweight built-in modal with a pre-selected `<textarea>` (`Ctrl+C` ready) and a `Download .md` fallback button.
 
 ### 6.3 `Download JSON` & `Export PNG`
@@ -218,9 +221,9 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 
 ### Acceptance Criteria (Spec 003)
 Before Spec 003 moves from `Approved` to `Implemented`:
-1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `layouts.js`, `graph.js`, `panels.js`, `diff_export.js`) is **`<= 500` lines**.
+1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `layouts.js`, `graph.js`, `panels.js`, `diff_engine.js`, `diff_export.js`) is **`<= 500` lines**.
 2. Bundled `cog-audit.html` opens cleanly via `file://` with **zero console errors** and **zero network requests** in browser DevTools.
 3. All 4 lenses render cleanly on a 30–50 node graph (including compound clusters in Lens 2 and Budget Heatmap in Lens 3) without hub-node overlap in default Lens 1 (`Risk`).
 4. Bidirectional sync works in both directions (Finding ↔ Graph, Node Inspector ↔ Graph, Inventory Row ↔ Graph).
 5. `localStorage` triage persists across page reloads and is honored by `Copy Report (MD)`.
-6. Client-side `Compare HTML...` produces identical `Resolved | New | Persistent` counts to CLI `cog-audit bundle --compare`.
+6. Client-side `Compare HTML...` produces identical `Resolved | Likely Ongoing | New | Persistent` counts to CLI `cog-audit bundle --compare`.

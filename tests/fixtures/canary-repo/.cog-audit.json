@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "profile_name": "Canary Multi-Agent Repo",
+  "report_lang": "en-US",
+  "anchors": ["AGENTS.md"],
+  "include": [
+    "AGENTS.md",
+    "playbooks/**/*.md",
+    "specs/**/*.md",
+    "personas/**/*.md"
+  ],
+  "exclude": ["archive/**"],
+  "read_only": ["specs/tool_contract.md"],
+  "node_types": [
+    { "glob": "AGENTS.md", "type": "architecture_rule" },
+    { "glob": "playbooks/*.md", "type": "playbook" },
+    { "glob": "specs/*.md", "type": "spec" },
+    { "glob": "personas/*.md", "type": "persona" }
+  ],
+  "context_groups": [
+    {
+      "name": "bootstrap",
+      "mode": "co_loaded",
+      "files": ["AGENTS.md", "playbooks/bootstrap.md"]
+    },
+    {
+      "name": "workers",
+      "mode": "mutually_exclusive",
+      "files": ["personas/worker_alpha.md", "personas/worker_beta.md"]
+    }
+  ],
+  "budgets": [
+    { "glob": "AGENTS.md", "max_lines": 120 },
+    { "glob": "personas/*.md", "max_lines": 120 }
+  ]
+}

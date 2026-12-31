@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile_name": "Injection Canary Repo",
+  "report_lang": "en-US",
+  "anchors": ["AGENTS.md"],
+  "include": ["AGENTS.md", "playbooks/**/*.md"],
+  "node_types": [
+    { "glob": "AGENTS.md", "type": "architecture_rule" },
+    { "glob": "playbooks/*.md", "type": "playbook" }
+  ],
+  "context_groups": [
+    {
+      "name": "core",
+      "mode": "co_loaded",
+      "files": ["AGENTS.md", "playbooks/task.md"]
+    }
+  ]
+}

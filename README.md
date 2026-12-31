@@ -62,12 +62,36 @@ Modern agent repositories are defined primarily in Markdown and structured confi
 
 ---
 
-## Packaging & Usage Preview (v0.1 Target)
+## Installation & Usage
 
-`cog-audit` is designed for **dual distribution** from day one:
+`cog-audit` is designed for **dual distribution** from a single checkout (powered by **Bun + TypeScript**, with no Python dependency):
 
-1. **Self-Contained Agent Skill:** Link or copy the skill directory into `~/.gemini/antigravity/skills/cog-audit` or `~/.claude/skills/cog-audit`.
-2. **Standalone CLI (`cog-audit`):** Built on **Bun + TypeScript** (with Node ESM portability where practical; no Python dependency on Windows).
+### 1. Install the Standalone CLI (`bun link`)
+Run inside WSL/Linux/macOS from the repository root:
+
+```bash
+cd /path/to/cog-audit
+bun install
+bun link
+command -v cog-audit
+```
+
+### 2. Install the Portable Agent Skill (Symlink)
+Link the repository root so `SKILL.md` and `src/cli.ts` resolve cleanly in both agents:
+
+```bash
+# Google Antigravity
+mkdir -p ~/.gemini/antigravity/skills
+ln -sfn /path/to/cog-audit ~/.gemini/antigravity/skills/cog-audit
+
+# Claude Code
+mkdir -p ~/.claude/skills
+ln -sfn /path/to/cog-audit ~/.claude/skills/cog-audit
+```
+
+> If `cog-audit` is not on `$PATH`, `SKILL.md` automatically falls back to `bun run <skill_dir>/src/cli.ts`.
+
+### 3. Quick Start
 
 ```bash
 # 1. Optional first-time discovery for a repository without .cog-audit.json

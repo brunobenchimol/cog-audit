@@ -1,7 +1,7 @@
 # Spec 001: Core Pipeline, CLI & Closed JSON Schemas
 
 - **Spec ID:** `001`
-- **Status:** Approved
+- **Status:** Implemented
 - **Target Version:** `v0.1.0`
 - **Date:** 2026-12-30
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008

@@ -2,8 +2,8 @@
 
 - **Spec ID:** `001`
 - **Status:** Implemented
-- **Target Version:** `v0.1.1`
-- **Date:** 2026-12-30
+- **Target Version:** `v0.1.2`
+- **Date:** 2026-12-31
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008
 
 ---
@@ -84,13 +84,15 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
 
 ## 3. Closed JSON Schemas (Draft 2020-12)
 
-> **Deterministic Bundling Invariant:** Every JSON object written or assisted by an LLM (`.cog-audit.json` and `delta.json`) MUST enforce `"additionalProperties": false` at every nesting level. Unknown keys, mistyped values, or out-of-enum strings MUST cause `cog-audit validate` and `cog-audit bundle` to fail fast with `exit 1`.
+- JSON file ingestion (`profile`, `skeleton.json`, `delta.json`) MUST strip a leading UTF-8 BOM (`\uFEFF`) before `JSON.parse()` so files written by Windows PowerShell 5.1 parse cleanly.
+- Every JSON object written or assisted by an LLM (`.cog-audit.json` and `delta.json`) MUST enforce `"additionalProperties": false` at every nesting level. Unknown keys, mistyped values, or out-of-enum strings MUST cause `cog-audit validate` and `cog-audit bundle` to fail fast with `exit 1`.
 
 ### 3.1 Closed Enum Vocabularies (Shared Across All Schemas)
 
 - **Concrete `node_type`:** `"architecture_rule" | "persona" | "playbook" | "skill" | "workflow" | "spec" | "tool_dep" | "doc"`
 - **Virtual `node_type`:** `"state_artifact" | "gap_virtual"`
 - **Context Group `mode`:** `"co_loaded" | "mutually_exclusive"`
+- **Context Group `anchor_inheritance` *(optional, defaults to `"unknown"`)*:** `"inherited" | "isolated" | "unknown"`
 - **Structural `edge_relation` (Stage 1):** `"depends_on" | "triggers" | "references"`
 - **Semantic Risk `edge_relation` (Stage 2):** `"contradicts" | "overlaps" | "drifts_from" | "missing_coverage" | "quarantined_from" | "writes_conflict"`
 - **`severity`:** `"critical" | "high" | "medium" | "low"`
@@ -162,6 +164,7 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
           "mode": { "enum": ["co_loaded", "mutually_exclusive"] },
+          "anchor_inheritance": { "enum": ["inherited", "isolated", "unknown"] },
           "files": {
             "type": "array",
             "minItems": 1,
@@ -221,6 +224,7 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
 - Every `budgets[]` entry MUST specify either `budget_exempt: true` or at least one `max_*` threshold.
 - Every `forbidden_patterns[].regex` MUST compile as a valid ECMAScript RegExp.
 - `context_groups[].name` MUST be unique across the array.
+- `context_groups[].anchor_inheritance` is optional (omitted defaults implicitly to `"unknown"`) and is propagated to `skeleton.context_groups[]` and `payload.context_groups[]`.
 
 ---
 
@@ -302,6 +306,8 @@ Emitted deterministically by `cog-audit collect`. Exact top-level structure:
     "repo_root": "/abs/path/for/stage3/local/only",
     "commit_ref": "a1b2c3d",
     "branch": "main",
+    "commit_subject": "feat: tighten quarantine handoff rules",
+    "git_tag": "v0.1.2",
     "total_files": 30,
     "total_bytes_lf": 158200,
     "total_bytes_crlf": 162100,
@@ -313,6 +319,7 @@ Emitted deterministically by `cog-audit collect`. Exact top-level structure:
     {
       "name": "bootstrap_layer",
       "mode": "co_loaded",
+      "anchor_inheritance": "inherited",
       "node_ids": ["architecture_rule:agents", "persona:orchestrator"],
       "total_bytes_crlf": 24100,
       "total_estimated_tokens": 5900
@@ -583,6 +590,8 @@ Emitted deterministically by Stage 3 (`bundler.ts`) and consumed by `ui/*.js` (S
     "report_lang": "en-US",
     "commit_ref": "a1b2c3d",
     "branch": "main",
+    "commit_subject": "feat: tighten quarantine handoff rules",
+    "git_tag": "v0.1.2",
     "audit_summary": "...",
     "total_files": 30,
     "total_bytes_lf": 158200,
@@ -668,6 +677,8 @@ Emitted deterministically by Stage 3 (`bundler.ts`) and consumed by `ui/*.js` (S
 }
 ```
 
+> **Git Human-Label Fields (`v0.1.2`, optional/nullable for `schema_version: 1` backwards compatibility):** `skeleton.meta`, `payload.meta`, and `diff.baseline_meta` include `commit_subject: string | null` (`git log -1 --pretty=%s`, trimmed, max 200 chars raw; UI truncates display at 72 chars with full tooltip) and `git_tag: string | null` (`git describe --tags --exact-match`, `null` when untagged or outside Git). Legacy `v0.1.0`/`v0.1.1` snapshots missing these keys default cleanly to `null`.
+>
 > **Security Note:** `meta` in the embedded HTML payload MUST NOT include host-specific absolute `repo_root` paths. When serializing JSON into `<script id="cog-audit-data">`, `bundler.ts` MUST escape `<` as `\u003c` (preventing premature `</script>` tag breakout).
 
 ---
@@ -849,10 +860,12 @@ fingerprint     = sha256(canonical_input).slice(0, 16)
    - `resolved[]`: present in `prev.findings`, absent in `curr.findings` (preserve minimal summary card data from `prev` so the Diff tab can display what was fixed).
    - `new[]`: absent in `prev.findings`, present in `curr.findings`.
    - `persistent[]`: present in both (record `severity_changed` if severity shifted).
-3. Compute **Node & Budget Deltas**:
+   - `likely_ongoing?: LikelyOngoingMatch[]` *(added in `v0.1.2`)*: deterministic 1-to-N pairing pass executed **only** over remaining unmatched **cognitive** findings (`unmatchedPrev` × `unmatchedCurr`; never pair `deterministic` findings). Pairs `(prevF, currF)` match when `prevF.category === currF.category` AND either (a) node-set Jaccard similarity `|A ∩ B| / |A ∪ B| >= 0.5`, or (b) strict subset containment (`|A ∩ B| >= 1` and `|A ∩ B| === min(|A|, |B|)`) with either `min(|A|, |B|) >= 2` or at least one shared meaningful `topic_key` token (length `>= 4`, excluding generic stopwords `rule`, `spec`, `file`, `doc`, `node`, `check`, `sync`, `list`, `mode`, `step`). Grouped by `prevF` (`match_kind: "renamed"` for 1-to-1, `"split"` for 1-to-N) with `max_jaccard` (rounded to 2 decimals) and `severity_changed`. Claimed entries are removed from `resolved[]` and `new[]` so totals remain cleanly partitioned (`resolved + likely_ongoing(prev) + persistent === prev.findings.length`).
+3. Include `baseline_meta` fields `profile_name`, `commit_ref`, `branch`, `commit_subject` (`string | null`), `git_tag` (`string | null`), and `generated_at` (defaulting missing legacy `commit_subject`/`git_tag` to `null`).
+4. Compute **Node & Budget Deltas**:
    - `nodes_added[]`, `nodes_removed[]`
    - `node_metric_deltas[]`: for common concrete nodes whose `bytes_crlf` or `lines` changed, record `delta_bytes_crlf`, `delta_lines`, `delta_tokens`.
-4. Compute **Edge Deltas**:
+5. Compute **Edge Deltas**:
    - Key each edge by `${origin}|${source}|${relation}|${target}` → emit `edges_added[]` and `edges_removed[]`.
 
 ---

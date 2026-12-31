@@ -1,0 +1,167 @@
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+  type ProfileConfig,
+  type ValidationDiagnostic,
+  validateProfile,
+} from "./schema_profile.ts";
+
+export const COG_AUDIT_VERSION = "0.1.0";
+export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
+export const DEFAULT_REPORT_LANG = "en-US";
+
+/**
+ * Sanitizes an arbitrary profile or repository name into a slug matching
+ * `^[a-z0-9][a-z0-9_-]{0,63}$`.
+ */
+export function sanitizeProfileSlug(raw: string): string {
+  const lowered = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/_{2,}/g, "_")
+    .replace(/^[-_]+|[-_]+$/g, "");
+  const fallback = lowered || "repo";
+  const prefixed = /^[a-z0-9]/.test(fallback) ? fallback : `r-${fallback}`;
+  return prefixed.slice(0, 64).replace(/[-_]+$/, "") || "repo";
+}
+
+/**
+ * Expands any `{tmp}` token strictly via `os.tmpdir()` (never literal `%TEMP%`).
+ */
+export function expandTmpToken(rawPath: string): string {
+  const tmpBase = os.tmpdir().replace(/[\\/]+$/, "");
+  return rawPath.replace(/\{tmp\}/g, tmpBase);
+}
+
+/**
+ * Resolves the out-of-tree artifact directory, defaulting to
+ * `{tmp}/cog-audit/<slug>/`.
+ */
+export function resolveOutputDir(
+  configuredOutputDir: string | undefined,
+  profileOrRepoName: string,
+  overrideOut?: string,
+): string {
+  if (overrideOut && overrideOut.trim().length > 0) {
+    return path.resolve(expandTmpToken(overrideOut.trim()));
+  }
+  if (configuredOutputDir && configuredOutputDir.trim().length > 0) {
+    return path.resolve(expandTmpToken(configuredOutputDir.trim()));
+  }
+  return path.join(
+    os.tmpdir(),
+    "cog-audit",
+    sanitizeProfileSlug(profileOrRepoName),
+  );
+}
+
+export function isWslEnvironment(): boolean {
+  if (process.platform !== "linux") {
+    return false;
+  }
+  try {
+    const procVersion = fs.readFileSync("/proc/version", "utf8");
+    return /microsoft|wsl/i.test(procVersion);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Converts a POSIX path to a Windows path via `wslpath -w` when running in WSL.
+ * Silently returns `undefined` outside WSL or when `wslpath` is unavailable.
+ */
+export function toWslWindowsPath(posixPath: string): string | undefined {
+  if (!isWslEnvironment()) {
+    return undefined;
+  }
+  try {
+    const converted = execFileSync("wslpath", ["-w", posixPath], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return converted.length > 0 ? converted : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function toPosixRelative(absPath: string, repoRoot: string): string {
+  const rel = path.relative(repoRoot, absPath);
+  return rel.split(path.sep).join("/");
+}
+
+export interface GitMetadata {
+  commit_ref: string | null;
+  branch: string | null;
+}
+
+export function getGitMetadata(repoRoot: string): GitMetadata {
+  const readGit = (args: string[]): string | null => {
+    try {
+      const value = execFileSync("git", args, {
+        cwd: repoRoot,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      return value.length > 0 ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    commit_ref: readGit(["rev-parse", "--short", "HEAD"]),
+    branch: readGit(["rev-parse", "--abbrev-ref", "HEAD"]),
+  };
+}
+
+export interface LoadedProfileResult {
+  profile?: ProfileConfig;
+  diagnostics: ValidationDiagnostic[];
+}
+
+export function loadProfile(profilePath: string): LoadedProfileResult {
+  const resolved = path.resolve(profilePath);
+  let rawText: string;
+  try {
+    rawText = fs.readFileSync(resolved, "utf8");
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Unable to read profile file.";
+    return {
+      diagnostics: [
+        {
+          code: "FILE_READ_ERROR",
+          json_path: "$",
+          message: `Failed to read profile '${resolved}': ${message}`,
+        },
+      ],
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Malformed JSON.";
+    return {
+      diagnostics: [
+        {
+          code: "INVALID_JSON",
+          json_path: "$",
+          message: `Invalid JSON in profile '${resolved}': ${message}`,
+        },
+      ],
+    };
+  }
+
+  const diagnostics = validateProfile(parsed);
+  if (diagnostics.length > 0) {
+    return { diagnostics };
+  }
+  return { profile: parsed as ProfileConfig, diagnostics: [] };
+}

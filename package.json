@@ -1,0 +1,14 @@
+{
+  "name": "cog-audit",
+  "version": "0.1.0",
+  "description": "Deterministic, offline-first cognitive architecture auditor for AI agent repositories.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "cog-audit": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  }
+}

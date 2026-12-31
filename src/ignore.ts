@@ -97,7 +97,7 @@ function escapeRegexChar(ch: string): string {
   return /[.+^${}()|[\]\\]/.test(ch) ? `\\${ch}` : ch;
 }
 
-function globToRegexSource(glob: string): string {
+export function globToRegexSource(glob: string): string {
   let out = "";
   let i = 0;
   while (i < glob.length) {

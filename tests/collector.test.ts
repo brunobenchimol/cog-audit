@@ -1,0 +1,185 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { ProfileLoadError, collectRepository } from "../src/collector.ts";
+import type { ProfileConfig } from "../src/schema_profile.ts";
+
+const tempDirs: string[] = [];
+
+function createFixture(files: Record<string, string | Buffer>, profile?: ProfileConfig): {
+  repoRoot: string;
+  outDir: string;
+  profilePath: string;
+} {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cog-audit-collect-"));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "cog-audit-out-"));
+  tempDirs.push(repoRoot, outDir);
+
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(repoRoot, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+
+  const profilePath = path.join(outDir, "profile.json");
+  if (profile) {
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2), "utf8");
+  }
+  return { repoRoot, outDir, profilePath };
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir && fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("collector", () => {
+  it("fails fast with guidance when no profile exists", () => {
+    const { repoRoot, outDir } = createFixture({ "AGENTS.md": "# Root\n" });
+    expect(() => collectRepository({ repoRoot, outDir })).toThrow(ProfileLoadError);
+    try {
+      collectRepository({ repoRoot, outDir });
+    } catch (err) {
+      expect(String(err)).toContain("cog-audit discover");
+    }
+  });
+
+  it("collects metrics, groups, budgets, orphans, cycles, forbidden patterns, and packs out-of-tree", () => {
+    const profile: ProfileConfig = {
+      schema_version: 1,
+      profile_name: "Fixture Repo",
+      anchors: ["AGENTS.md"],
+      include: ["AGENTS.md", "core/**/*.md", "docs/**/*.md", "skills/**/SKILL.md", "config/*.json"],
+      exclude: ["docs/excluded/**"],
+      read_only: ["docs/synced.md"],
+      node_types: [{ glob: "core/*.md", type: "persona" }],
+      context_groups: [
+        { name: "bootstrap", mode: "co_loaded", files: ["AGENTS.md", "core/alpha.md"] },
+      ],
+      budgets: [
+        { glob: "core/*.md", max_lines: 4 },
+        { glob: "core/beta.md", max_lines: 10 },
+        { glob: "docs/exempt.md", budget_exempt: true },
+      ],
+      forbidden_patterns: [
+        {
+          id: "no_todo_token",
+          glob: "**/*.md",
+          exclude_glob: "docs/exempt.md",
+          regex: "TODO_BAN",
+          severity: "high",
+          message: "Remove banned placeholder token.",
+        },
+      ],
+    };
+
+    const { repoRoot, outDir, profilePath } = createFixture(
+      {
+        "AGENTS.md": "# Root\nRead [Alpha](core/alpha.md) and [Skill](skills/demo/SKILL.md).\n",
+        "core/alpha.md": "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLink [Beta](beta.md)\n",
+        "core/beta.md": "Beta line 1\nBack to [Alpha](alpha.md)\n",
+        "skills/demo/SKILL.md": "# Skill\nSee [Synced](../../docs/synced.md).\n",
+        "docs/synced.md": "# Synced\nRead-only doc.\n",
+        "docs/warn.md": "1\n2\n3\n4\n5\n6\n7\n8\n9\n",
+        "docs/orphan.md": "# Orphan\nContains TODO_BAN marker.\n",
+        "docs/exempt.md": "# Exempt\nContains TODO_BAN marker ignored by exclude_glob.\n",
+        "docs/excluded/skip.md": "# Should not be collected\n",
+        "config/settings.json": '{"ok": true}\n',
+        ".env": "SECRET=nope\n",
+      },
+      profile,
+    );
+    // Add budget rule checking 90% warning threshold on docs/warn.md.
+    profile.budgets?.push({ glob: "docs/warn.md", max_lines: 10 });
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2), "utf8");
+
+    const { skeleton, skeletonPath, chunkPaths } = collectRepository({
+      repoRoot,
+      profilePath,
+      outDir,
+      reportLang: "en-US",
+    });
+
+    expect(skeletonPath).toBe(path.join(outDir, "skeleton.json"));
+    expect(fs.existsSync(skeletonPath)).toBe(true);
+    expect(chunkPaths.length).toBeGreaterThanOrEqual(1);
+    expect(fs.existsSync(path.join(repoRoot, "skeleton.json"))).toBe(false);
+
+    const byPath = new Map(skeleton.nodes.map((n) => [n.path, n]));
+    expect(byPath.has("docs/excluded/skip.md")).toBe(false);
+    expect(byPath.has(".env")).toBe(false);
+
+    // Node types & canonical IDs.
+    expect(byPath.get("AGENTS.md")?.id).toBe("architecture_rule:agents");
+    expect(byPath.get("core/alpha.md")?.id).toBe("persona:core_alpha");
+    expect(byPath.get("skills/demo/SKILL.md")?.type).toBe("skill");
+    expect(byPath.get("config/settings.json")?.type).toBe("tool_dep");
+    expect(byPath.get("docs/synced.md")?.read_only).toBe(true);
+
+    // Exact LF/CRLF metrics.
+    const alpha = byPath.get("core/alpha.md")!;
+    expect(alpha.lines).toBe(6);
+    expect(alpha.bytes_crlf).toBe(alpha.bytes_lf + alpha.lines);
+    expect(alpha.estimated_tokens).toBe(Math.ceil(alpha.bytes_lf / 4));
+
+    // Context group totals.
+    const group = skeleton.context_groups.find((g) => g.name === "bootstrap")!;
+    expect(group.mode).toBe("co_loaded");
+    expect(group.node_ids).toEqual(["architecture_rule:agents", "persona:core_alpha"]);
+    expect(group.total_bytes_crlf).toBe(
+      byPath.get("AGENTS.md")!.bytes_crlf + alpha.bytes_crlf,
+    );
+
+    // Budgets: exceeded (alpha), ok via specific override (beta), warning (warn), exempt (exempt).
+    expect(alpha.budget?.status).toBe("exceeded");
+    expect(byPath.get("core/beta.md")?.budget?.status).toBe("ok");
+    expect(byPath.get("docs/warn.md")?.budget?.status).toBe("warning");
+    expect(byPath.get("docs/exempt.md")?.budget?.exempt).toBe(true);
+
+    // Deterministic findings: budget_exceeded, orphan_node, dependency_cycle, forbidden_pattern.
+    const cats = skeleton.deterministic_findings.map((f) => f.category);
+    expect(cats).toContain("budget_exceeded");
+    expect(cats).toContain("dependency_cycle");
+    expect(cats).toContain("orphan_node");
+    expect(cats).toContain("forbidden_pattern");
+
+    const orphanNodes = skeleton.deterministic_findings
+      .filter((f) => f.category === "orphan_node")
+      .flatMap((f) => f.node_ids);
+    expect(orphanNodes).toContain(byPath.get("docs/orphan.md")!.id);
+    expect(orphanNodes).not.toContain(byPath.get("docs/exempt.md")!.id);
+    expect(orphanNodes).not.toContain("architecture_rule:agents");
+
+    const forbidden = skeleton.deterministic_findings.filter((f) => f.category === "forbidden_pattern");
+    expect(forbidden.length).toBe(1);
+    expect(forbidden[0]?.evidence[0]?.path).toBe("docs/orphan.md");
+    expect(forbidden[0]?.evidence[0]?.line_start).toBe(2);
+
+    const cycle = skeleton.deterministic_findings.find((f) => f.category === "dependency_cycle");
+    expect(cycle?.node_ids).toEqual(["persona:core_alpha", "persona:core_beta"]);
+
+    // Packed chunk preserves line prefixes and stays under ceiling.
+    const firstChunk = fs.readFileSync(chunkPaths[0]!, "utf8");
+    expect(firstChunk).toContain("0001 | # Root");
+    expect(Buffer.byteLength(firstChunk, "utf8")).toBeLessThanOrEqual(46080);
+  });
+
+  it("handles CRLF files on disk using exact raw sha256 and normalized LF/CRLF counts", () => {
+    const raw = Buffer.from("# Title\r\nLine 2\r\n", "utf8");
+    const { repoRoot, outDir, profilePath } = createFixture(
+      { "AGENTS.md": raw },
+      { schema_version: 1, profile_name: "CRLF", include: ["AGENTS.md"], anchors: ["AGENTS.md"] },
+    );
+    const { skeleton } = collectRepository({ repoRoot, profilePath, outDir });
+    const node = skeleton.nodes[0]!;
+    expect(node.bytes_lf).toBe(Buffer.byteLength("# Title\nLine 2\n", "utf8"));
+    expect(node.bytes_crlf).toBe(raw.byteLength);
+    expect(node.lines).toBe(2);
+    expect(node.sha256.length).toBe(64);
+  });
+});

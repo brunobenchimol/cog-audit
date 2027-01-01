@@ -308,8 +308,10 @@ describe("embedded assets dual-mode bundling", () => {
     const uiFiles = [
       "template.html",
       "styles.css",
+      "styles_panels.css",
       "vendor/cytoscape.min.js",
       "panels.js",
+      "inspector.js",
       "diff_engine.js",
       "diff_export.js",
       "tooltip.js",
@@ -321,6 +323,7 @@ describe("embedded assets dual-mode bundling", () => {
       assetMap[`ui/${rel}`] = fs.readFileSync(path.join(uiDir, ...rel.split("/")), "utf8");
     }
     assetMap["ui/styles.css"] = `/* embedded-sentinel */\n${assetMap["ui/styles.css"]}`;
+    assetMap["ui/styles_panels.css"] = `/* embedded-panels-sentinel */\n${assetMap["ui/styles_panels.css"]}`;
 
     setEmbeddedAssets(assetMap, { compiled: true });
     expect(isCompiledBinary()).toBe(true);
@@ -333,6 +336,8 @@ describe("embedded assets dual-mode bundling", () => {
       const bundled = bundleAuditHtml({ skeletonPath, deltaPath });
       const html = fs.readFileSync(bundled.htmlPath, "utf8");
       expect(html).toContain("/* embedded-sentinel */");
+      expect(html).toContain("/* embedded-panels-sentinel */");
+      expect(html).toContain("C.inspector =");
       expect(html).toContain("C.diffEngine =");
       expect(html).toContain("C.layouts =");
       expect(html).toContain("Include low/medium deterministic");

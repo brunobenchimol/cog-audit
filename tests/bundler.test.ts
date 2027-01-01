@@ -390,7 +390,7 @@ describe("bundler (Stage 3c)", () => {
 
   test("every authored file under ui/ is <= 500 lines, UTF-8 no BOM, LF, and offline", () => {
     const uiDir = path.resolve(import.meta.dir, "..", "ui");
-    const authored = ["template.html", "styles.css", "tooltip.js", "layouts.js", "graph.js", "panels.js", "diff_engine.js", "diff_export.js"];
+    const authored = ["template.html", "styles.css", "styles_panels.css", "tooltip.js", "layouts.js", "graph.js", "inspector.js", "panels.js", "diff_engine.js", "diff_export.js"];
     for (const file of authored) {
       const full = path.join(uiDir, file);
       const buf = fs.readFileSync(full);
@@ -411,6 +411,10 @@ describe("bundler (Stage 3c)", () => {
     expect(diffEngineLines).toBeLessThanOrEqual(240);
     const tooltipLines = fs.readFileSync(path.join(uiDir, "tooltip.js"), "utf8").replace(/\n$/, "").split("\n").length;
     expect(tooltipLines).toBeLessThanOrEqual(200);
+    expect(fs.readFileSync(path.join(uiDir, "styles.css"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(320);
+    expect(fs.readFileSync(path.join(uiDir, "styles_panels.css"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(320);
+    expect(fs.readFileSync(path.join(uiDir, "inspector.js"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(240);
+    expect(fs.readFileSync(path.join(uiDir, "panels.js"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(360);
     expect(fs.existsSync(path.join(uiDir, "vendor", "cytoscape.min.js"))).toBe(true);
   });
 
@@ -423,10 +427,15 @@ describe("bundler (Stage 3c)", () => {
     fs.writeFileSync(deltaPath, JSON.stringify({ schema_version: 1, report_lang: "en-US", audit_summary: "v0.1.2 UI smoke test.", virtual_nodes: [], semantic_edges: [], findings: [] }), "utf8");
     const html = fs.readFileSync(bundleAuditHtml({ skeletonPath, deltaPath }).htmlPath, "utf8");
     for (const token of [
-      "C.layouts =", "C.diffEngine =", "meta-git-tag", "Likely Ongoing", "btn-copy-card",
+      "C.layouts =", "C.inspector =", "C.diffEngine =", "meta-engine-version", "meta-git-tag", "Likely Ongoing", "btn-copy-card",
       "copySingleFinding", "formatSingleFindingMarkdown", "Include low/medium deterministic",
       "budget-fallback-banner", "btn-toggle-summary", "Show full summary", "Cognitive High+",
       "data-quick-focus=", "mkPill(\"deterministic\", \"Deterministic\")", "Click any finding card to zoom graph",
+      "<meta name=\"generator\" content=\"cog-audit v0.1.3\">",
+      "Involves read-only synced spec(s) \u2014 verify upstream source of truth before editing referencing instruction files or regenerating specs.",
+      "- **Auditor:** cog-audit ",
+      "data-diff-version-notice",
+      ".diff-version-notice",
     ]) expect(html).toContain(token);
     const appScripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g));
     expect(appScripts.length).toBeGreaterThanOrEqual(2);

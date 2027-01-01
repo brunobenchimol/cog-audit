@@ -17,12 +17,14 @@ import type { ValidationDiagnostic } from "./schema_profile.ts";
  * Stage 3c single-file offline HTML assembler (Spec 001 §2.3 & Spec 003 §7).
  */
 
+const PLACEHOLDER_TITLE = "__COG_AUDIT_TITLE__";
+const PLACEHOLDER_GENERATOR = "__COG_AUDIT_GENERATOR__";
 const PLACEHOLDER_CSS = "/*__COG_AUDIT_CSS__*/";
 const PLACEHOLDER_CYTOSCAPE = "/*__COG_AUDIT_CYTOSCAPE__*/";
 const PLACEHOLDER_JS = "/*__COG_AUDIT_JS__*/";
 const PLACEHOLDER_JSON = "__COG_AUDIT_JSON__";
 
-const UNREPLACED_TOKEN_RE = /\/\*__COG_AUDIT_[A-Z0-9_]+__\*\/|__COG_AUDIT_JSON__/;
+const UNREPLACED_TOKEN_RE = /\/\*__COG_AUDIT_[A-Z0-9_]+__\*\/|__COG_AUDIT_(?:JSON|TITLE|GENERATOR)__/;
 const EXTERNAL_SCRIPT_SRC_RE = /<script\b[^>]*\bsrc\s*=\s*(?:"https?:\/\/|'https?:\/\/|https?:\/\/)/i;
 const EXTERNAL_LINK_HREF_RE = /<link\b[^>]*\bhref\s*=\s*(?:"https?:\/\/|'https?:\/\/|https?:\/\/)/i;
 
@@ -198,6 +200,34 @@ function readUiAsset(uiDir: string, relPath: string): string {
   }
 }
 
+function escapeHtmlText(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatEngineVersion(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/^[vV]+/, "");
+  return cleaned ? `v${cleaned}` : "";
+}
+
+function resolveDisplayRepoName(meta: BundlePayload["meta"]): string {
+  if (typeof meta.display_name === "string" && meta.display_name.trim()) {
+    return meta.display_name.trim();
+  }
+  if (typeof meta.repo_name === "string" && meta.repo_name.trim()) {
+    return meta.repo_name.trim();
+  }
+  if (typeof meta.profile_name === "string" && meta.profile_name.trim()) {
+    return meta.profile_name.trim();
+  }
+  return "unknown";
+}
+
 /**
  * Assembles the self-contained offline `cog-audit.html` deliverable.
  */
@@ -269,19 +299,29 @@ export function bundleAuditHtml(options: BundleOptions): BundleResult {
 
   const uiDir = resolveUiDir();
   const template = readUiAsset(uiDir, "template.html");
-  const css = readUiAsset(uiDir, "styles.css");
+  const css = [
+    readUiAsset(uiDir, "styles.css"),
+    readUiAsset(uiDir, "styles_panels.css"),
+  ].join("\n");
   const cytoscapeJs = readUiAsset(uiDir, "vendor/cytoscape.min.js");
   const panelsJs = readUiAsset(uiDir, "panels.js");
+  const inspectorJs = readUiAsset(uiDir, "inspector.js");
   const diffEngineJs = readUiAsset(uiDir, "diff_engine.js");
   const diffExportJs = readUiAsset(uiDir, "diff_export.js");
   const tooltipJs = readUiAsset(uiDir, "tooltip.js");
   const layoutsJs = readUiAsset(uiDir, "layouts.js");
   const graphJs = readUiAsset(uiDir, "graph.js");
-  const appJs = [panelsJs, diffEngineJs, diffExportJs, tooltipJs, layoutsJs, graphJs].join("\n");
+  const appJs = [panelsJs, inspectorJs, diffEngineJs, diffExportJs, tooltipJs, layoutsJs, graphJs].join("\n");
   const safeJson = serializePayloadForScript(payload);
+  const displayName = resolveDisplayRepoName(payload.meta);
+  const engineVer = formatEngineVersion(payload.meta.cog_audit_version);
+  const htmlTitle = escapeHtmlText(`cog-audit \u2014 ${displayName}`);
+  const htmlGenerator = escapeHtmlText(engineVer ? `cog-audit ${engineVer}` : "cog-audit");
 
   // Use replacer callbacks so `$` sequences inside minified JS or quotes stay literal.
   const html = template
+    .replace(PLACEHOLDER_TITLE, () => htmlTitle)
+    .replace(PLACEHOLDER_GENERATOR, () => htmlGenerator)
     .replace(PLACEHOLDER_CSS, () => css)
     .replace(PLACEHOLDER_JSON, () => safeJson)
     .replace(PLACEHOLDER_CYTOSCAPE, () => cytoscapeJs)

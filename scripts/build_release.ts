@@ -72,8 +72,10 @@ const ALL_TARGETS: readonly TargetName[] = [
 const UI_ASSET_PATHS: readonly string[] = [
   "ui/template.html",
   "ui/styles.css",
+  "ui/styles_panels.css",
   "ui/vendor/cytoscape.min.js",
   "ui/panels.js",
+  "ui/inspector.js",
   "ui/diff_engine.js",
   "ui/diff_export.js",
   "ui/tooltip.js",

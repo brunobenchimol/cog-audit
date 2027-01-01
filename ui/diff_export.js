@@ -69,6 +69,15 @@
     const likelyOngoing = Array.isArray(diff.likely_ongoing) ? diff.likely_ongoing : [];
     const baseMeta = diff.baseline_meta;
     const currMeta = C.state.payload.meta;
+    const fmtVer = (v) => (C.ui && C.ui.formatEngineVersion ? C.ui.formatEngineVersion(v) : (typeof v === "string" && v.trim() ? "v" + v.trim().replace(/^[vV]+/, "") : ""));
+    const baseVer = fmtVer(baseMeta && baseMeta.cog_audit_version);
+    const currVer = fmtVer(currMeta && currMeta.cog_audit_version);
+    const versionNoticeHtml = currVer && baseVer !== currVer
+      ? "<div class=\"diff-version-notice\" data-diff-version-notice=\"1\">Auditor version" +
+        (baseVer ? " changed: <code class=\"mono\">" + esc(baseVer) + " &rarr; " + esc(currVer) + "</code>"
+          : ": <code class=\"mono\">legacy &rarr; " + esc(currVer) + "</code>") +
+        " &mdash; finding deltas may reflect auditor upgrades or bugfixes.</div>"
+      : "";
     const clearBtn = C.state.clientDiffLoaded
       ? "<button id=\"btn-diff-clear\" class=\"btn btn-compact\" type=\"button\">Clear Comparison</button>"
       : "";
@@ -77,6 +86,7 @@
       "<div class=\"diff-endpoints\">" +
         "<div><strong>Baseline:</strong> " + formatDiffEndpoint(baseMeta, esc, ui.fmtTimestamp) + "</div>" +
         "<div><strong>Current:</strong> " + formatDiffEndpoint(currMeta, esc, ui.fmtTimestamp) + "</div>" +
+        versionNoticeHtml +
       "</div>" + clearBtn + "</div>";
 
     const mkStat = (key, count, label, cls) =>
@@ -221,7 +231,7 @@
       "- **Nodes:** " + (f.node_ids || []).map((id) => "`" + id + "`").join(", "),
     ];
     if (f.read_only_warning) {
-      lines.push("- **Read-Only Guardrail:** Involves read-only synced spec(s) — apply fixes upstream or in referencing instruction files.");
+      lines.push("- **Read-Only Guardrail:** Involves read-only synced spec(s) — verify upstream source of truth before editing referencing instruction files or regenerating specs.");
     }
     lines.push("", f.summary, "");
     (f.evidence || []).forEach((ev) => {
@@ -244,9 +254,17 @@
       ? gs.unverified + " Unverified Evidence"
       : gs.auto_shifted > 0 ? "Grounded (" + gs.auto_shifted + " Auto-shifted)" : "100% Grounded";
 
+    const displayRepo = C.ui && C.ui.resolveDisplayRepoName
+      ? C.ui.resolveDisplayRepoName(meta)
+      : ((meta.display_name && meta.display_name.trim()) || (meta.repo_name && meta.repo_name.trim()) || meta.profile_name || "unknown");
+    const engVer = C.ui && C.ui.formatEngineVersion
+      ? C.ui.formatEngineVersion(meta.cog_audit_version)
+      : (typeof meta.cog_audit_version === "string" && meta.cog_audit_version.trim() ? "v" + meta.cog_audit_version.trim().replace(/^[vV]+/, "") : "");
+
     const lines = [
-      "# Cognitive Audit Report \u2014 " + meta.profile_name + " (" + C.diffEngine.formatGitLabel(meta) + ")",
+      "# Cognitive Architecture Audit \u2014 " + displayRepo + " (" + C.diffEngine.formatGitLabel(meta) + ")",
       "",
+      ...(engVer ? ["- **Auditor:** cog-audit " + engVer] : []),
       "- **Generated:** " + meta.generated_at,
       "- **Branch:** " + (meta.branch || "n/a"),
       ...(meta.git_tag ? ["- **Git Tag:** `" + meta.git_tag + "`"] : []),

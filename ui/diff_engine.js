@@ -144,6 +144,7 @@
     return {
       baseline_meta: {
         profile_name: prevPayload.meta.profile_name,
+        cog_audit_version: prevPayload.meta.cog_audit_version || null,
         commit_ref: prevPayload.meta.commit_ref ?? null,
         branch: prevPayload.meta.branch ?? null,
         commit_subject: prevPayload.meta.commit_subject ?? null,

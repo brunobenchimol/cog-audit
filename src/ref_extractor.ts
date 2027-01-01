@@ -2,6 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { compileGlob, compileScopeGlob, makeTopicKey, normalizeRepoPath } from "./glob.ts";
 import { isHardBlocked, isUniversalIgnoredDir, resolveSafeRealPath } from "./ignore.ts";
+import {
+  buildLegacyTableRanges,
+  isHostOrTemplatePath,
+  isInLegacyRange,
+  isRangePlaceholder,
+  maskStrikethrough,
+} from "./ref_filters.ts";
 import type { Severity } from "./schema_profile.ts";
 
 export interface StructuralEdge {
@@ -51,6 +58,7 @@ export interface RefExtractorInput {
   headingSlugsByPath: ReadonlyMap<string, ReadonlySet<string>>;
   topLevelDirs: ReadonlySet<string>;
   excludePatterns?: readonly string[];
+  ignoreBrokenRefs?: readonly string[];
   isExcludedPath?: (relPath: string, isDir?: boolean) => boolean;
 }
 
@@ -60,8 +68,6 @@ export interface RefExtractorOutput {
 }
 
 const EXTERNAL_SCHEME_RE = /^(?:https?|mailto):/i;
-const PLACEHOLDER_RE = /<|>|\{|\}|\$|\.\.\./;
-const RANGE_PLACEHOLDER_RE = /[A-Za-z0-9]\.\.[A-Za-z0-9]/;
 const LINE_COL_SUFFIX_RE = /:(?:L\d+(?:-L?\d+)?|\d+(?::\d+)?)$/;
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const HEADING_RE = /^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/;
@@ -223,17 +229,22 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
   const canonicalRoot = fs.realpathSync(path.resolve(input.repoRoot));
   const lfContent = input.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const rawLines = lfContent.split("\n");
-  const maskedLines = maskFencedCodeBlocks(lfContent);
+  const fencedMaskedLines = maskFencedCodeBlocks(lfContent);
+  const legacyTableRanges = buildLegacyTableRanges(fencedMaskedLines);
   const localSlugs = input.headingSlugsByPath.get(input.sourcePath) ?? extractHeadingSlugs(lfContent);
   const excludeRegexes = (input.excludePatterns ?? []).map(compileScopeGlob);
+  const ignoreBrokenRefRegexes = (input.ignoreBrokenRefs ?? []).map(compileScopeGlob);
+  const isIgnoredBrokenRef = (rel: string): boolean => {
+    const clean = normalizeRepoPath(rel);
+    return ignoreBrokenRefRegexes.some((re) => re.test(clean));
+  };
   const isExcluded = (rel: string): boolean =>
     excludeRegexes.some((re) => re.test(rel)) ||
+    isIgnoredBrokenRef(rel) ||
     (input.isExcludedPath ? input.isExcludedPath(rel, false) : false);
   const refSeverity = (defaultSeverity: Severity): Severity =>
     input.sourceReadOnly ? "low" : defaultSeverity;
-  const roNote = input.sourceReadOnly
-    ? " (read-only synced spec; likely upstream reference)"
-    : "";
+  const roNote = input.sourceReadOnly ? " [read-only / likely upstream ref]" : "";
 
   const edges: StructuralEdge[] = [];
   const edgeKeys = new Set<string>();
@@ -290,10 +301,12 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
     );
   };
 
-  for (let idx = 0; idx < maskedLines.length; idx++) {
+  for (let idx = 0; idx < fencedMaskedLines.length; idx++) {
     const lineNum = idx + 1;
-    const maskedLine = maskedLines[idx] ?? "";
-    if (!maskedLine.trim()) continue;
+    const fencedLine = fencedMaskedLines[idx] ?? "";
+    if (!fencedLine.trim()) continue;
+    const maskedLine = maskStrikethrough(fencedLine);
+    const lineLegacyRanges = legacyTableRanges[idx];
     const rawLine = rawLines[idx] ?? "";
 
     const codeRanges: [number, number][] = [];
@@ -340,10 +353,12 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
         if (frag) checkAnchor(resolvedPath, frag, input.headingSlugsByPath.get(resolvedPath), lineNum, rawMatch);
         continue;
       }
-      if (RANGE_PLACEHOLDER_RE.test(rawPath)) continue;
+      if (isRangePlaceholder(rawPath)) continue;
       if (candidates.some((c) => existsOnDiskInsideRepo(c, canonicalRoot))) continue;
+      if (isInLegacyRange(lineLegacyRanges, linkMatch.index)) continue;
 
       const displayTarget = relCand ?? rootCand ?? rawPath;
+      if (isIgnoredBrokenRef(displayTarget) || isIgnoredBrokenRef(rawPath)) continue;
       emitFinding(
         "broken_link", refSeverity("high"), displayTarget,
         `Broken Markdown link in ${input.sourcePath}`,
@@ -360,10 +375,11 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
       if (linkMatches.some((lr) => start >= lr.start && end <= lr.end)) continue;
       const trimmed = token.trim();
       if (!trimmed || /[\s=;|]/.test(trimmed)) continue;
-      if (EXTERNAL_SCHEME_RE.test(trimmed) || PLACEHOLDER_RE.test(trimmed) || RANGE_PLACEHOLDER_RE.test(trimmed)) continue;
+      if (EXTERNAL_SCHEME_RE.test(trimmed) || isHostOrTemplatePath(trimmed)) continue;
       const cleaned = trimmed.replace(/^(?:\.\/)+/, "");
       if (!cleaned || cleaned.startsWith("/")) continue;
       const quote = rawLine.slice(start, end) || `\`${trimmed}\``;
+      const inLegacyCol = isInLegacyRange(lineLegacyRanges, start);
 
       if (/[*?]/.test(cleaned)) {
         if (!cleaned.includes("/")) continue;
@@ -373,7 +389,7 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
         for (const [nodePath, nodeId] of input.skeletonNodesByPath.entries()) {
           if (globRegex.test(nodePath)) { pushEdge(nodeId, lineNum, cleaned); matched += 1; }
         }
-        if (matched === 0 && input.topLevelDirs.has(firstSeg) && !isExcluded(cleaned) && !hasDiskGlobMatch(globRegex, firstSeg, canonicalRoot)) {
+        if (matched === 0 && !inLegacyCol && input.topLevelDirs.has(firstSeg) && !isExcluded(cleaned) && !hasDiskGlobMatch(globRegex, firstSeg, canonicalRoot)) {
           emitFinding(
             "empty_glob", refSeverity("medium"), cleaned,
             `Empty glob reference '${cleaned}' in ${input.sourcePath}`,
@@ -398,7 +414,7 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
         continue;
       }
 
-      if (!pathOnly.includes("/")) continue;
+      if (!pathOnly.includes("/") || inLegacyCol) continue;
       const normalizedRef = normalizeRepoPath(pathOnly).replace(/\/+$/, "");
       const firstSeg = normalizedRef.split("/")[0] ?? "";
       if (!firstSeg || !input.topLevelDirs.has(firstSeg) || isExcluded(normalizedRef)) continue;

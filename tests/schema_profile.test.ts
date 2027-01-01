@@ -5,11 +5,13 @@ function validBaseProfile(): Record<string, unknown> {
   return {
     schema_version: 1,
     profile_name: "DemoAgentRepo",
+    display_name: "Demo Custom Alias",
     output_dir: "{tmp}/cog-audit/demo",
     report_lang: "en-US",
     anchors: ["AGENTS.md"],
     include: ["AGENTS.md", "skills/**/*.md"],
     exclude: ["docs/archive/**"],
+    ignore_broken_refs: ["work/evals/**", "tmp/**"],
     read_only: ["specs/generated/**"],
     node_types: [{ glob: "skills/**/SKILL.md", type: "skill" }],
     context_groups: [
@@ -170,5 +172,28 @@ describe("validateProfile (.cog-audit.json)", () => {
           d.allowed_values?.join(",") === "inherited,isolated,unknown",
       ),
     ).toBe(true);
+  });
+
+  test("validates optional display_name and ignore_broken_refs fields", () => {
+    const p1 = validBaseProfile();
+    delete p1.display_name;
+    delete p1.ignore_broken_refs;
+    expect(validateProfile(p1)).toEqual([]);
+
+    const badDisplay = validBaseProfile();
+    badDisplay.display_name = "   ";
+    expect(validateProfile(badDisplay).some((d) => d.json_path === "$.display_name")).toBe(true);
+
+    const longDisplay = validBaseProfile();
+    longDisplay.display_name = "A".repeat(81);
+    expect(validateProfile(longDisplay).some((d) => d.json_path === "$.display_name")).toBe(true);
+
+    const badRefs = validBaseProfile();
+    badRefs.ignore_broken_refs = ["tmp/**", "tmp/**"];
+    expect(validateProfile(badRefs).some((d) => d.code === "DUPLICATE_ITEM" && d.json_path === "$.ignore_broken_refs[1]")).toBe(true);
+
+    const nonStrRefs = validBaseProfile();
+    nonStrRefs.ignore_broken_refs = [123];
+    expect(validateProfile(nonStrRefs).some((d) => d.code === "INVALID_TYPE" && d.json_path === "$.ignore_broken_refs[0]")).toBe(true);
   });
 });

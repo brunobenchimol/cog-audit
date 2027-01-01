@@ -9,7 +9,7 @@ import {
   validateProfile,
 } from "./schema_profile.ts";
 
-export const COG_AUDIT_VERSION = "0.1.2";
+export const COG_AUDIT_VERSION = "0.1.3";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
 
@@ -113,6 +113,51 @@ export interface GitMetadata {
 }
 
 const MAX_COMMIT_SUBJECT_LEN = 200;
+
+/**
+ * Extracts a case-preserving repository name from an HTTPS, HTTP, or SSH Git
+ * remote URL (`<scheme>://host/org/Repo.git` or `git@host:org/Repo.git`),
+ * stripping trailing slashes and `.git`.
+ */
+export function parseOriginRepoName(remoteUrl: string): string | null {
+  const cleaned = remoteUrl.trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return null;
+  let segment: string;
+  if (cleaned.includes("://")) {
+    const afterScheme = cleaned.slice(cleaned.indexOf("://") + 3);
+    const slashIdx = afterScheme.indexOf("/");
+    if (slashIdx < 0) return null;
+    const parts = afterScheme.slice(slashIdx + 1).split("/").filter(Boolean);
+    segment = parts[parts.length - 1] ?? "";
+  } else {
+    const colonIdx = cleaned.lastIndexOf(":");
+    const pathPart = colonIdx >= 0 ? cleaned.slice(colonIdx + 1) : cleaned;
+    const parts = pathPart.split(/[\\/]/).filter(Boolean);
+    segment = parts[parts.length - 1] ?? "";
+  }
+  const stripped = segment.replace(/\.git$/i, "").trim();
+  return stripped.length > 0 ? stripped : null;
+}
+
+/**
+ * Returns the case-preserving repository name from `git remote get-url origin`,
+ * falling back to `path.basename(path.resolve(repoRoot))` when no remote exists
+ * or outside a Git repository.
+ */
+export function readRepoName(repoRoot: string): string {
+  try {
+    const originUrl = execFileSync("git", ["remote", "get-url", "origin"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const parsed = parseOriginRepoName(originUrl);
+    if (parsed) return parsed;
+  } catch {
+    // No origin remote or outside Git; fall back to directory basename.
+  }
+  return path.basename(path.resolve(repoRoot)) || "repo";
+}
 
 export function getGitMetadata(repoRoot: string): GitMetadata {
   const readGit = (args: string[]): string | null => {

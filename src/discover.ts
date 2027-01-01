@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getGitMetadata, resolveOutputDir } from "./config.ts";
+import { getCliVersion, getGitMetadata, readRepoName, resolveOutputDir } from "./config.ts";
 import {
   IgnoreEngine,
   isHardBlocked,
@@ -61,6 +61,7 @@ export interface RepoMap {
   schema_version: 1;
   meta: {
     generated_at: string;
+    cog_audit_version: string;
     repo_name: string;
     commit_ref: string | null;
     branch: string | null;
@@ -282,7 +283,7 @@ export function discoverRepository(options: DiscoverOptions): DiscoverResult {
   const maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
   const agentDirMaxDepth = options.agentDirMaxDepth ?? DEFAULT_AGENT_DIR_MAX_DEPTH;
   const canonicalRoot = fs.realpathSync(path.resolve(options.repoRoot));
-  const repoName = path.basename(canonicalRoot) || "repo";
+  const repoName = readRepoName(canonicalRoot);
   const targets = (options.paths ?? []).map(normSubpath).filter(Boolean);
   const outDir = resolveOutputDir(undefined, repoName, options.outDir);
 
@@ -383,6 +384,7 @@ export function discoverRepository(options: DiscoverOptions): DiscoverResult {
     schema_version: 1,
     meta: {
       generated_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      cog_audit_version: getCliVersion(),
       repo_name: repoName,
       commit_ref: gitMeta.commit_ref,
       branch: gitMeta.branch,

@@ -7,6 +7,7 @@ import {
   getCliVersion,
   getGitMetadata,
   loadProfile,
+  readRepoName,
   resolveOutputDir,
 } from "./config.ts";
 import { type ChunkManifest, type PackableNode, packCorpus } from "./corpus_packer.ts";
@@ -77,6 +78,8 @@ export interface Skeleton {
     generated_at: string;
     cog_audit_version: string;
     profile_name: string;
+    repo_name?: string;
+    display_name?: string | null;
     report_lang: string;
     repo_root: string;
     commit_ref: string | null;
@@ -389,6 +392,7 @@ export function collectRepository(options: CollectOptions): CollectResult {
       headingSlugsByPath,
       topLevelDirs,
       excludePatterns: profile.exclude,
+      ignoreBrokenRefs: profile.ignore_broken_refs,
       isExcludedPath,
     });
     for (const edge of extracted.edges) {
@@ -432,6 +436,8 @@ export function collectRepository(options: CollectOptions): CollectResult {
       generated_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       cog_audit_version: getCliVersion(),
       profile_name: profile.profile_name,
+      repo_name: readRepoName(canonicalRoot),
+      display_name: profile.display_name ? profile.display_name.trim() : null,
       report_lang: reportLang,
       repo_root: canonicalRoot,
       commit_ref: gitMeta.commit_ref,

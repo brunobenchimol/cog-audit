@@ -256,7 +256,7 @@ describe("ref_extractor", () => {
     expect(findings.length).toBe(3);
     for (const f of findings) {
       expect(f.severity).toBe("low");
-      expect(f.summary).toContain("(read-only synced spec; likely upstream reference)");
+      expect(f.summary).toContain("[read-only / likely upstream ref]");
       expect(f.recommendation.toLowerCase()).toContain("do not edit read-only");
     }
     expect(findings.map((f) => f.category)).toEqual(["broken_link", "broken_ref", "empty_glob"]);
@@ -282,5 +282,64 @@ describe("ref_extractor", () => {
     });
     expect(edges.map((e) => e.target)).toEqual(["doc:docs_b"]);
     expect(findings).toEqual([]);
+  });
+
+  it("masks strikethrough, ignores host/env/template paths, filters legacy table columns, and honors ignoreBrokenRefs", () => {
+    const root = createTempRepo({
+      "AGENTS.md": "# Agents\n",
+      "docs/live.md": "# Live\n",
+      "docs/note.md": "# Note\n",
+      "work/evals/run1.md": "# Eval\n",
+    });
+
+    const content = [
+      "1. Strikethrough link & ref: ~~[Old](docs/old.md)~~ and ~~`docs/struck.md`~~",
+      "2. Host/env paths: `~/.config/tool.json`, `%TEMP%/out.txt`, `%APPDATA%/app/cfg.json`, `$HOME/foo.md`, `${TMPDIR}/bar.md`",
+      "3. Template paths: `docs/<slug>/item.md` and `docs/{var}/item.md`",
+      "4. Ignored broken ref glob: `work/evals/missing.md` and [EvalMissing](work/evals/nope.md) and `work/evals/*.tmp`",
+      "",
+      "| Legacy Path | Replacement | Notes |",
+      "| --- | --- | --- |",
+      "| `docs/legacy_old.md` and [OldLink](docs/old_link.md) | `docs/missing_new.md` | [Live](docs/live.md) |",
+      "| [ExistingOld](docs/note.md) | `docs/live.md` | ok |",
+      "",
+      "| Caminho Legado | Novo |",
+      "| --- | --- |",
+      "| `docs/deprecated_pt.md` | `docs/pt_missing.md` |",
+    ].join("\n");
+
+    const skeletonNodesByPath = new Map<string, string>([
+      ["AGENTS.md", "architecture_rule:agents"],
+      ["docs/live.md", "doc:docs_live"],
+      ["docs/note.md", "doc:docs_note"],
+    ]);
+
+    const { edges, findings } = extractReferences({
+      sourceNodeId: "architecture_rule:agents",
+      sourcePath: "AGENTS.md",
+      content,
+      repoRoot: root,
+      skeletonNodesByPath,
+      headingSlugsByPath: new Map(),
+      topLevelDirs: collectTopLevelDirs(root),
+      ignoreBrokenRefs: ["work/evals/**"],
+    });
+
+    // Valid links in both normal AND legacy columns still emit structural edges.
+    expect(edges.map((e) => e.target).sort()).toEqual(["doc:docs_live", "doc:docs_note"]);
+
+    // Non-legacy columns in the SAME rows still emit broken_ref!
+    expect(findings.map((f) => ({ cat: f.category, line: f.evidence[0]?.line_start, ref: f.summary }))).toEqual([
+      {
+        cat: "broken_ref",
+        line: 8,
+        ref: "Inline path reference 'docs/missing_new.md' does not exist on disk.",
+      },
+      {
+        cat: "broken_ref",
+        line: 13,
+        ref: "Inline path reference 'docs/pt_missing.md' does not exist on disk.",
+      },
+    ]);
   });
 });

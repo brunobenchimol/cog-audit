@@ -79,8 +79,15 @@ describe("SKILL.md contract", () => {
     expect(content).toContain("Mandatory Human Approval Gate");
   });
 
-  it("includes v0.1.2 audit_summary ceiling, anchor_inheritance guidance, and v0.1.1 rules", () => {
+  it("includes v0.1.3 calibration clauses (BUG-01/02/04, UX-03), audit_summary ceiling, and upgrade rules", () => {
     expect(content).toContain("Control-Flow & Temporal Phase Gating");
+    expect(content).toContain("BUG-01");
+    expect(content).toContain("BUG-02");
+    expect(content).toContain("BUG-04");
+    expect(content).toContain("UX-03");
+    expect(content).toContain("quarantine_violation");
+    expect(content).toContain("display_name");
+    expect(content).toContain("ignore_broken_refs");
     expect(content).toContain("unconditional circular loading/delegation loops");
     expect(content).toContain("audit_summary <= 1200");
     expect(content).toContain("anchor_inheritance");

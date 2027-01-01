@@ -64,11 +64,13 @@ export interface CorpusPackingConfig {
 export interface ProfileConfig {
   schema_version: 1;
   profile_name: string;
+  display_name?: string;
   output_dir?: string;
   report_lang?: string;
   anchors?: string[];
   include: string[];
   exclude?: string[];
+  ignore_broken_refs?: string[];
   read_only?: string[];
   node_types?: NodeTypeRule[];
   context_groups?: ContextGroupConfig[];
@@ -92,8 +94,8 @@ const CONTEXT_GROUP_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const FORBIDDEN_ID_RE = /^[a-z0-9_]{3,64}$/;
 
 const ROOT_KEYS = [
-  "schema_version", "profile_name", "output_dir", "report_lang",
-  "anchors", "include", "exclude", "read_only", "node_types",
+  "schema_version", "profile_name", "display_name", "output_dir", "report_lang",
+  "anchors", "include", "exclude", "ignore_broken_refs", "read_only", "node_types",
   "context_groups", "budgets", "forbidden_patterns", "corpus_packing",
 ] as const;
 const NODE_TYPE_KEYS = ["glob", "type"] as const;
@@ -146,11 +148,14 @@ function checkString(
   v: unknown,
   path: string,
   diags: Diags,
-  opts: { min?: number; max?: number; pattern?: RegExp } = {},
+  opts: { min?: number; max?: number; pattern?: RegExp; trimNonEmpty?: boolean } = {},
 ): v is string {
   if (typeof v !== "string") {
     addDiag(diags, "INVALID_TYPE", path, "Expected a string.");
     return false;
+  }
+  if (opts.trimNonEmpty && v.trim().length === 0) {
+    addDiag(diags, "INVALID_LENGTH", path, "String must not be empty or whitespace-only.");
   }
   if (opts.min !== undefined && v.length < opts.min) {
     addDiag(diags, "INVALID_LENGTH", path, `String length must be >= ${opts.min}.`);
@@ -256,11 +261,13 @@ export function validateProfile(input: unknown): ValidationDiagnostic[] {
     addDiag(diags, "INVALID_CONST", "$.schema_version", `Expected schema_version to be 1, received '${String(input.schema_version)}'.`, ["1"]);
   }
   if ("profile_name" in input) checkString(input.profile_name, "$.profile_name", diags, { min: 1, max: 80 });
+  if (input.display_name !== undefined) checkString(input.display_name, "$.display_name", diags, { min: 1, max: 80, trimNonEmpty: true });
   if (input.output_dir !== undefined) checkString(input.output_dir, "$.output_dir", diags, { min: 1, max: 260 });
   if (input.report_lang !== undefined) checkString(input.report_lang, "$.report_lang", diags, { pattern: REPORT_LANG_RE });
   if (input.anchors !== undefined) checkStringArray(input.anchors, "$.anchors", diags);
   if ("include" in input) checkStringArray(input.include, "$.include", diags, 1);
   if (input.exclude !== undefined) checkStringArray(input.exclude, "$.exclude", diags);
+  if (input.ignore_broken_refs !== undefined) checkStringArray(input.ignore_broken_refs, "$.ignore_broken_refs", diags);
   if (input.read_only !== undefined) checkStringArray(input.read_only, "$.read_only", diags);
 
   if (input.node_types !== undefined) {

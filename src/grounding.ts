@@ -99,6 +99,8 @@ export interface BundlePayload {
     generated_at: string;
     cog_audit_version: string;
     profile_name: string;
+    repo_name?: string;
+    display_name?: string | null;
     report_lang: string;
     commit_ref: string | null;
     branch: string | null;
@@ -436,6 +438,8 @@ export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options:
       generated_at: options.generatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       cog_audit_version: skeleton.meta.cog_audit_version,
       profile_name: skeleton.meta.profile_name,
+      repo_name: skeleton.meta.repo_name ?? (path.basename(rawRepoRoot) || skeleton.meta.profile_name),
+      display_name: skeleton.meta.display_name ?? null,
       report_lang: options.reportLang ?? delta.report_lang ?? skeleton.meta.report_lang,
       commit_ref: skeleton.meta.commit_ref,
       branch: skeleton.meta.branch,

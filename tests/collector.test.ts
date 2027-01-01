@@ -5,7 +5,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { bundleAuditHtml, loadSkeletonFile } from "../src/bundler.ts";
 import { ProfileLoadError, collectRepository } from "../src/collector.ts";
-import { getGitMetadata, loadProfile } from "../src/config.ts";
+import { COG_AUDIT_VERSION, getGitMetadata, loadProfile, parseOriginRepoName, readRepoName } from "../src/config.ts";
+import { discoverRepository } from "../src/discover.ts";
 import { loadDelta } from "../src/schema_delta.ts";
 import type { ProfileConfig } from "../src/schema_profile.ts";
 
@@ -215,7 +216,7 @@ describe("collector", () => {
     expect(specFindings.length).toBe(2);
     for (const f of specFindings) {
       expect(f.severity).toBe("low");
-      expect(f.summary).toContain("(read-only synced spec; likely upstream reference)");
+      expect(f.summary).toContain("[read-only / likely upstream ref]");
     }
   });
 
@@ -306,5 +307,48 @@ describe("collector", () => {
     const { skeleton } = collectRepository({ repoRoot, profilePath, outDir });
     expect(skeleton.meta.commit_subject).toBe(longSubject.slice(0, 200));
     expect(skeleton.meta.git_tag).toBe("v0.1.2-test");
+  });
+
+  it("preserves case-sensitive repo_name from HTTPS/SSH origin URLs, falls back to basename, and stamps version metadata", () => {
+    expect(parseOriginRepoName("https://github.com/Org/MyCaseRepo.git")).toBe("MyCaseRepo");
+    expect(parseOriginRepoName("https://github.com/Org/MyCaseRepo/")).toBe("MyCaseRepo");
+    expect(parseOriginRepoName("git@github.com:Org/MySshRepo.git")).toBe("MySshRepo");
+    expect(parseOriginRepoName("ssh://git@example.com/team/SubRepo.git")).toBe("SubRepo");
+
+    // Detached folder named wt-test without remote falls back to basename.
+    const wtRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cog-audit-wt-")), "wt-test");
+    tempDirs.push(path.dirname(wtRoot));
+    fs.mkdirSync(wtRoot, { recursive: true });
+    fs.writeFileSync(path.join(wtRoot, "AGENTS.md"), "# Root\n", "utf8");
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "cog-audit-wt-out-"));
+    tempDirs.push(outDir);
+    const profilePath = path.join(outDir, "profile.json");
+    fs.writeFileSync(
+      profilePath,
+      JSON.stringify({ schema_version: 1, profile_name: "CustomProfile", display_name: "Display Alias", anchors: ["AGENTS.md"], include: ["AGENTS.md"] }),
+      "utf8",
+    );
+    expect(readRepoName(wtRoot)).toBe("wt-test");
+
+    // With origin remote inside wt-test, repo_name comes from remote with case preserved.
+    execFileSync("git", ["init"], { cwd: wtRoot, stdio: "ignore" });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/DocEngine.git"], { cwd: wtRoot, stdio: "ignore" });
+    expect(readRepoName(wtRoot)).toBe("DocEngine");
+    const discovered = discoverRepository({ repoRoot: wtRoot, outDir });
+    expect(discovered.repoMap.meta.cog_audit_version).toBe(COG_AUDIT_VERSION);
+    expect(discovered.repoMap.meta.repo_name).toBe("DocEngine");
+
+    const { skeleton, skeletonPath } = collectRepository({ repoRoot: wtRoot, profilePath, outDir });
+    expect(skeleton.meta.repo_name).toBe("DocEngine");
+    expect(skeleton.meta.display_name).toBe("Display Alias");
+    const deltaPath = path.join(outDir, "delta.json");
+    fs.writeFileSync(deltaPath, JSON.stringify({ schema_version: 1, report_lang: "en-US", audit_summary: "Metadata check passed.", virtual_nodes: [], semantic_edges: [], findings: [] }), "utf8");
+    const bundled = bundleAuditHtml({ skeletonPath, deltaPath });
+    expect(bundled.payload.meta.repo_name).toBe("DocEngine");
+    expect(bundled.payload.meta.display_name).toBe("Display Alias");
+
+    // SSH origin format also preserves case.
+    execFileSync("git", ["remote", "set-url", "origin", "git@github.com:acme/AgentStudio.git"], { cwd: wtRoot, stdio: "ignore" });
+    expect(readRepoName(wtRoot)).toBe("AgentStudio");
   });
 });

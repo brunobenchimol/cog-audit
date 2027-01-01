@@ -309,6 +309,7 @@ describe("computeSnapshotDiff", () => {
     const diff = computeSnapshotDiff(prev, curr);
     expect(diff.baseline_meta).toEqual({
       profile_name: "DemoRepo",
+      cog_audit_version: "0.1.0",
       commit_ref: "1111111",
       branch: "main",
       commit_subject: null,
@@ -320,62 +321,22 @@ describe("computeSnapshotDiff", () => {
     expect(diff.resolved[0]?.title).toBe("Resolved overlap");
     expect(diff.new.map((f) => f.fingerprint)).toEqual([fpNew]);
     expect(diff.persistent).toHaveLength(1);
-    expect(diff.persistent[0]?.id).toBe("F-004");
-    expect(diff.persistent[0]?.severity_changed).toBe(true);
-    expect(diff.persistent[0]?.previous_severity).toBe("medium");
-    expect(diff.persistent[0]?.severity).toBe("high");
-
+    expect(diff.persistent[0]).toMatchObject({ id: "F-004", severity_changed: true, previous_severity: "medium", severity: "high" });
     expect(diff.nodes_added.map((n) => n.id)).toEqual(["persona:worker_c"]);
     expect(diff.nodes_removed.map((n) => n.id)).toEqual(["persona:worker_b"]);
-    expect(diff.node_metric_deltas).toEqual([
-      {
-        id: "persona:worker_a",
-        path: "core/worker_a.md",
-        delta_bytes_crlf: 45,
-        delta_lines: 5,
-        delta_tokens: 10,
-      },
-    ]);
-
-    expect(diff.edges_added.map((e) => `${e.origin}|${e.source}|${e.relation}|${e.target}`)).toEqual([
-      "structural|persona:worker_a|depends_on|persona:worker_c",
-    ]);
-    expect(diff.edges_removed.map((e) => `${e.origin}|${e.source}|${e.relation}|${e.target}`)).toEqual([
-      "structural|persona:worker_a|depends_on|persona:worker_b",
-    ]);
+    expect(diff.node_metric_deltas).toEqual([{ id: "persona:worker_a", path: "core/worker_a.md", delta_bytes_crlf: 45, delta_lines: 5, delta_tokens: 10 }]);
+    expect(diff.edges_added.map((e) => `${e.origin}|${e.source}|${e.relation}|${e.target}`)).toEqual(["structural|persona:worker_a|depends_on|persona:worker_c"]);
+    expect(diff.edges_removed.map((e) => `${e.origin}|${e.source}|${e.relation}|${e.target}`)).toEqual(["structural|persona:worker_a|depends_on|persona:worker_b"]);
     expect(diff.likely_ongoing).toEqual([]);
   });
 });
 
-function makeFinding(
-  id: string,
-  source: "deterministic" | "cognitive",
-  category: string,
-  severity: "critical" | "high" | "medium" | "low",
-  topicKey: string,
-  nodeIds: string[],
-) {
+function makeFinding(id: string, source: "deterministic" | "cognitive", category: string, severity: "critical" | "high" | "medium" | "low", topicKey: string, nodeIds: string[]) {
   return {
-    id,
-    fingerprint: computeFindingFingerprint(source, category, nodeIds, topicKey),
-    source,
-    category,
-    severity,
-    topic_key: topicKey,
-    title: `Finding ${id}`,
-    summary: `Summary for ${id}.`,
-    node_ids: nodeIds,
-    read_only_warning: false,
-    evidence: [
-      {
-        path: "core/worker_a.md",
-        line_start: 1,
-        line_end: 1,
-        quote: "Sample quote",
-        grounding_status: "verified" as const,
-        original_lines: null,
-      },
-    ],
+    id, fingerprint: computeFindingFingerprint(source, category, nodeIds, topicKey),
+    source, category, severity, topic_key: topicKey, title: `Finding ${id}`, summary: `Summary for ${id}.`,
+    node_ids: nodeIds, read_only_warning: false,
+    evidence: [{ path: "core/worker_a.md", line_start: 1, line_end: 1, quote: "Sample quote", grounding_status: "verified" as const, original_lines: null }],
     recommendation: "Adjust the affected rule.",
   };
 }
@@ -484,11 +445,13 @@ describe("likely_ongoing 1-to-N cognitive matching", () => {
     expect(diff.new).toHaveLength(4);
   });
 
-  test("diffs legacy v0.1.0/v0.1.1 baselines missing commit_subject and git_tag cleanly", () => {
+  test("diffs legacy baselines missing cog_audit_version, commit_subject, and git_tag cleanly", () => {
     const legacy = makePayload();
+    delete (legacy.meta as Record<string, unknown>).cog_audit_version;
     delete (legacy.meta as Record<string, unknown>).commit_subject;
     delete (legacy.meta as Record<string, unknown>).git_tag;
     const diff = computeSnapshotDiff(legacy, makePayload());
+    expect(diff.baseline_meta.cog_audit_version).toBeNull();
     expect(diff.baseline_meta.commit_subject).toBeNull();
     expect(diff.baseline_meta.git_tag).toBeNull();
   });

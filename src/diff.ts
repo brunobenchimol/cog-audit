@@ -62,6 +62,7 @@ export interface DiffEdgeSummary {
 export interface SnapshotDiff {
   baseline_meta: {
     profile_name: string;
+    cog_audit_version: string | null;
     commit_ref: string | null;
     branch: string | null;
     commit_subject?: string | null;
@@ -314,6 +315,7 @@ export function computeSnapshotDiff(
   return {
     baseline_meta: {
       profile_name: prevPayload.meta.profile_name,
+      cog_audit_version: prevPayload.meta.cog_audit_version ?? null,
       commit_ref: prevPayload.meta.commit_ref,
       branch: prevPayload.meta.branch,
       commit_subject: prevPayload.meta.commit_subject ?? null,

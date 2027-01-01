@@ -6,6 +6,7 @@
 - **Date:** 2026-12-31
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-005, ADR-006, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
+- **Extended By:** [Spec 005](005-scale-map-reduce-and-zero-binary-edition.md) (`ADR-010`–`ADR-012`) — progressive disclosure (`references/cognitive-rules.md`), token-gated `map_reduce` with sequential fallback, and the Zero-Binary companion edition.
 
 ---
 

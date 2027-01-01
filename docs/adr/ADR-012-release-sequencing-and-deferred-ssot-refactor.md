@@ -39,10 +39,10 @@ Separate feature delivery from structural refactoring across three discrete, ind
 ### 3. Compiled Binary Size Audit and Build Hygiene (`v0.1.4`)
 
 - Separate the **irreducible Bun single-file runtime floor** (`~95–110 MB` uncompressed / `~48–52 MB` compressed, bundling JavaScriptCore, Zig runtime, and SQLite) from the anomalous `+52 MB` jump seen on `windows-latest` (`111 MB` → `163 MB`).
-- Audit `scripts/build_release.ts` and `.github/workflows/release.yml` in `v0.1.4`:
-  1. Pin an explicit `bun-version` in `.github/workflows/release.yml` instead of floating `latest` across runners;
+- Audit `scripts/build_release.ts` in `v0.1.4` (**operator decision: do NOT modify `.github/workflows/release.yml`**; keep the CI workflow untouched):
+  1. Keep `.github/workflows/release.yml` frozen as-is (no CI workflow edits or `bun-version` pinning in `v0.1.4`);
   2. Audit compiler flags (`--minify`, `--sourcemap=none`, no unintended `--bytecode` or debug-symbol bloat) and verify the temporary compile entrypoint pulls zero extraneous files or `node_modules`;
-  3. Record measured before/after sizes for all targets in release verification output.
+  3. Record measured before/after sizes for all targets in release verification output and document findings in `README.md`.
 - **Explicitly prohibit UPX or executable packers** on unsigned binaries, as runtime packers trigger severe false-positive quarantine alerts in Windows Defender and enterprise EDR agents.
 - Document the irreducible Bun binary floor transparently in `README.md` alongside the `< 600 KB` footprint of `cog-audit-zero-bin`.
 

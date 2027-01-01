@@ -115,10 +115,9 @@ Create a domain-agnostic multi-domain fixture repository under `tests/fixtures/s
 - Ephemeral runtime path references matching an `ignore_broken_refs` `dir/**` entry (testing bare `dir` and `dir/sub/file.json`);
 - Deterministic unit/integration tests verifying `skeleton-brief.md` contents, `--single-pass-max-tokens` flipping `recommended_regime` between `"single_pass"` and `"map_reduce"`, and zero `structural_edges` JSON bloat in `skeleton-brief.md`.
 
-### 4.2 Compiled Binary Footprint Audit & CI Pinning
+### 4.2 Compiled Binary Footprint Audit (CI Workflow Frozen)
 
-Audit the `+52 MB` discrepancy observed between local WSL Windows builds (`~111 MB`) and GitHub Actions `windows-latest` builds (`~163 MB`):
-- Pin an explicit `bun-version` across all jobs in `.github/workflows/release.yml` (eliminating floating `latest` drift).
+Audit the `+52 MB` discrepancy observed between local WSL Windows builds (`~111 MB`) and GitHub Actions `windows-latest` builds (`~163 MB`), with **`.github/workflows/release.yml` explicitly frozen (do NOT modify CI workflow in `v0.1.4`)**:
 - Inspect `scripts/build_release.ts` flags (`--minify`, `--sourcemap=none`, absence of unintended `--bytecode` or debug-symbol bloat) and confirm the temporary compile wrapper imports zero extraneous packages.
 - **Hard Prohibition:** NEVER apply UPX or binary packers to unsigned executables (prevents Defender/EDR false-positive quarantine).
 - Record exact measured binary sizes per target in release verification output and transparently document the irreducible Bun runtime floor alongside the `< 600 KB` Zero-Binary edition in `README.md`.
@@ -210,7 +209,7 @@ skills/
 - [ ] `ignore_broken_refs` `dir/**` matches both `dir` and `dir/...`.
 - [ ] `SKILL.md` (`<= 7 KB` target, `<= 12,288 B` cap) + `references/cognitive-rules.md` packaged in binaries, archives, `cog-audit install`, and bootstrappers (`install.ps1`/`install.sh`).
 - [ ] `tests/fixtures/scale-canary/` added and passing automated `single_pass` / `map_reduce` regime tests.
-- [ ] `release.yml` pins `bun-version`, binary audit completed without UPX, `tsc --noEmit` & `bun test` 100% green, and both compiled binaries pass out-of-tree smoke tests.
+- [ ] `.github/workflows/release.yml` left untouched (CI freeze); `scripts/build_release.ts` binary footprint audit completed without UPX, measured target sizes documented in `README.md`, `tsc --noEmit` & `bun test` 100% green, and both compiled binaries pass out-of-tree smoke tests.
 
 ### `v0.2.0`
 - [ ] `scripts/build_release.ts` emits `viewer-template-head.html` + `viewer-template-tail.html` and packages `cog-audit-zero-bin.{zip,tar.gz}` (`< 600 KB`, zero executables, SHA-256 listed).

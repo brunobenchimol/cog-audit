@@ -5,6 +5,7 @@
 - **Target Version:** `v0.1.3`
 - **Date:** 2026-12-31
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008
+- **Extended By:** [Spec 005](005-scale-map-reduce-and-zero-binary-edition.md) (`ADR-010`–`ADR-012`) — Stage 1 token gate (`single_pass_max_tokens`, `recommended_regime`), `skeleton-brief.md`, and `ignore_broken_refs` `dir/**` prefix matching.
 
 ---
 

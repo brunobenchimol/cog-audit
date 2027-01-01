@@ -6,6 +6,7 @@
 - **Date:** 2026-12-31
 - **Related ADRs:** [ADR-008](../../docs/adr/ADR-008-runtime-packaging-and-language-policy.md), [ADR-009](../../docs/adr/ADR-009-standalone-binaries-and-agentic-install.md)
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md), [Spec 002](002-cognitive-audit-skill.md), [Spec 003](003-offline-html-viewer-ux.md)
+- **Extended By:** [Spec 005](005-scale-map-reduce-and-zero-binary-edition.md) (`ADR-010`–`ADR-012`) — `references/cognitive-rules.md` packaging/install parity, `v0.1.4` binary footprint audit (without UPX), and the `cog-audit-zero-bin` archive.
 
 ---
 

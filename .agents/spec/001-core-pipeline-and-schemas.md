@@ -2,7 +2,7 @@
 
 - **Spec ID:** `001`
 - **Status:** Implemented
-- **Target Version:** `v0.1.2`
+- **Target Version:** `v0.1.3`
 - **Date:** 2026-12-31
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-006, ADR-007, ADR-008
 
@@ -115,6 +115,7 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
   "properties": {
     "schema_version": { "const": 1 },
     "profile_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "output_dir": { "type": "string", "minLength": 1, "maxLength": 260 },
     "report_lang": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z]{2,4})?$" },
     "anchors": {
@@ -129,6 +130,11 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
       "uniqueItems": true
     },
     "exclude": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "ignore_broken_refs": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
@@ -225,6 +231,8 @@ Executes Stage 3: validates `delta.json`, runs hybrid grounding verification, me
 - Every `forbidden_patterns[].regex` MUST compile as a valid ECMAScript RegExp.
 - `context_groups[].name` MUST be unique across the array.
 - `context_groups[].anchor_inheritance` is optional (omitted defaults implicitly to `"unknown"`) and is propagated to `skeleton.context_groups[]` and `payload.context_groups[]`.
+- `display_name` *(added in `v0.1.3`, optional)*: non-empty trimmed string (`<= 80` chars) overriding the viewer header title; omitted by default in Pass 1 unless the user requests a custom alias.
+- `ignore_broken_refs` *(added in `v0.1.3`, optional, default `[]`)*: array of non-empty POSIX globs suppressing `broken_ref`, `broken_link`, and `empty_glob` findings for known ephemeral CLI/runtime or host paths without hiding real files from discovery.
 
 ---
 
@@ -237,6 +245,7 @@ Emitted deterministically by `cog-audit discover`. Exact top-level structure:
   "schema_version": 1,
   "meta": {
     "generated_at": "2026-12-30T21:00:00Z",
+    "cog_audit_version": "0.1.3",
     "repo_name": "example-agent-repo",
     "commit_ref": "a1b2c3d",
     "branch": "main",
@@ -300,8 +309,10 @@ Emitted deterministically by `cog-audit collect`. Exact top-level structure:
   "schema_version": 1,
   "meta": {
     "generated_at": "2026-12-30T21:05:00Z",
-    "cog_audit_version": "0.1.0",
+    "cog_audit_version": "0.1.3",
     "profile_name": "ExampleRepo",
+    "repo_name": "ExampleRepo",
+    "display_name": null,
     "report_lang": "en-US",
     "repo_root": "/abs/path/for/stage3/local/only",
     "commit_ref": "a1b2c3d",
@@ -585,13 +596,15 @@ Emitted deterministically by Stage 3 (`bundler.ts`) and consumed by `ui/*.js` (S
   "schema_version": 1,
   "meta": {
     "generated_at": "2026-12-30T21:10:00Z",
-    "cog_audit_version": "0.1.0",
+    "cog_audit_version": "0.1.3",
     "profile_name": "ExampleRepo",
+    "repo_name": "ExampleRepo",
+    "display_name": null,
     "report_lang": "en-US",
     "commit_ref": "a1b2c3d",
     "branch": "main",
     "commit_subject": "feat: tighten quarantine handoff rules",
-    "git_tag": "v0.1.2",
+    "git_tag": "v0.1.3",
     "audit_summary": "...",
     "total_files": 30,
     "total_bytes_lf": 158200,
@@ -677,6 +690,11 @@ Emitted deterministically by Stage 3 (`bundler.ts`) and consumed by `ui/*.js` (S
 }
 ```
 
+> **Metadata & Version Traceability (`v0.1.3`, preserving `schema_version: 1` backwards compatibility):**
+> - `repo-map.json` (`discover`) MUST include `meta.cog_audit_version: string`.
+> - `skeleton.meta` and `payload.meta` MUST include `repo_name: string` (case-preserving repository name parsed from `git remote get-url origin` stripping `.git`/trailing slash, falling back to `path.basename(repo_root)`) and optional `display_name: string | null` (`profile.display_name ?? null`). Legacy baselines missing `repo_name` or `display_name` fall back gracefully.
+> - `diff.baseline_meta` MUST include `cog_audit_version: string | null` (extracted from baseline `meta.cog_audit_version`, `null` if absent).
+>
 > **Git Human-Label Fields (`v0.1.2`, optional/nullable for `schema_version: 1` backwards compatibility):** `skeleton.meta`, `payload.meta`, and `diff.baseline_meta` include `commit_subject: string | null` (`git log -1 --pretty=%s`, trimmed, max 200 chars raw; UI truncates display at 72 chars with full tooltip) and `git_tag: string | null` (`git describe --tags --exact-match`, `null` when untagged or outside Git). Legacy `v0.1.0`/`v0.1.1` snapshots missing these keys default cleanly to `null`.
 >
 > **Security Note:** `meta` in the embedded HTML payload MUST NOT include host-specific absolute `repo_root` paths. When serializing JSON into `<script id="cog-audit-data">`, `bundler.ts` MUST escape `<` as `\u003c` (preventing premature `</script>` tag breakout).
@@ -745,26 +763,27 @@ Before reading any file content inside a non-agentic directory:
 - **Budgets:** Evaluate matching `profile.budgets[]` entries (first matching rule wins, or strictest if multiple—**rule: most specific / last matching rule wins** when `glob` overrides a broader glob, documented clearly). Compute `utilization_pct` as the maximum percentage across configured `max_*` ceilings; if `> 100%`, set `budget.status = "exceeded"` and emit a `budget_exceeded` deterministic finding (`high`). If `>= 85%` and `<= 100%`, set `budget.status = "warning"`.
 
 ### 5.3 Fence-Aware Reference Extraction Matrix (`ref_extractor.ts`)
-Before scanning any Markdown file, strip/mask fenced code blocks (```` ```...``` ```` and `~~~...~~~`) while preserving original line numbers. Dynamically collect the set of existing top-level directory names at `--repo` root (never hardcode repo-specific prefixes).
+Before scanning any Markdown file, strip/mask fenced code blocks (```` ```...``` ```` and `~~~...~~~`) and Markdown strikethrough spans (`~~...~~`) while preserving original line numbers and column offsets. Dynamically collect the set of existing top-level directory names at `--repo` root (never hardcode repo-specific prefixes).
 
 Before resolving any link or inline backtick target against disk:
 - **Trailing Line/Column Suffix Stripping:** Strip trailing `:L\d+(-L?\d+)?` and `:\d+(:\d+)?` suffixes (case-sensitive `L` or numeric line/column coordinates, e.g., `docs/guide.md:L26-L27` or `src/app.ts:12:4`) before disk lookup so valid file references emit `depends_on` edges instead of false `broken_ref` findings.
-- **Alphanumeric Range Placeholders:** Ignore illustrative range tokens containing `..` between alphanumeric characters (e.g., `ADR-01..17`, `step01..05`, `item01..item10`) while preserving relative `../` path traversal.
-- **Ignore & Exclude Filtering:** Suppress `broken_ref` and `empty_glob` findings whenever the candidate path matches repository ignore rules (`.gitignore`, `.aiignore`, `.claudeignore`, `.cursorignore`) or `profile.exclude`.
-- **Read-Only Source Downgrade:** When the emitting source node has `read_only: true`, downgrade `broken_ref`, `broken_link`, and `empty_glob` findings to `severity: "low"` and append an explicit upstream-reference note (`(read-only synced spec; likely upstream reference)`).
+- **Alphanumeric Range & Template Placeholders:** Ignore illustrative range tokens containing `..` between alphanumeric characters (e.g., `ADR-01..17`, `step01..05`, `item01..item10`) while preserving relative `../` path traversal, and ignore host/environment/home/template paths: leading `~/`, `%VAR%/` (e.g., `%TEMP%/`, `%APPDATA%/`), `$VAR/` or `${VAR}/` (e.g., `$HOME/`, `$TMPDIR/`), and `<placeholder>` / `{placeholder}` tokens.
+- **Markdown Table Legacy-Column Filter (`v0.1.3`):** While scanning pipe tables (`| ... |` preceded by a header + separator row), skip `broken_ref`, `broken_link`, and `empty_glob` emission for cells whose column header matches `/\b(legacy|legado|deprecated|depreciado|obsolete|obsoleto|removed|removido|old|anterior|antes|before|replaced|substitu[ií]do)\b/i`. Valid links that exist on disk still emit `depends_on` edges, and non-legacy columns in the same row are still checked normally.
+- **Ignore & Exclude Filtering:** Suppress `broken_ref`, `broken_link`, and `empty_glob` findings whenever the candidate path matches `profile.ignore_broken_refs` globs; additionally suppress `broken_ref` and `empty_glob` matching repository ignore rules (`.gitignore`, `.aiignore`, `.claudeignore`, `.cursorignore`) or `profile.exclude`.
+- **Read-Only Source Downgrade (`v0.1.3`):** Keep `read_only: true` broken refs emitted at `severity: "low"` (do NOT suppress them, which would blind non-upstream repos) and include the explicit upstream-reference tag `[read-only / likely upstream ref]` in the finding summary so humans can triage them cleanly in the HTML viewer.
 
 | Syntax Pattern | Condition | Stage 1 Action |
 | :--- | :--- | :--- |
 | `[text](target.md)` or `[text](target.md#sec)` | Resolves to a file in `skeleton` (relative to current file or repo root, after suffix stripping) | Add structural edge (`depends_on`), validate `#sec` if present |
-| `[text](target.md)` | Target does NOT exist on disk (and is not `http(s)://` or `mailto:`) | Emit deterministic finding **`broken_link`** (`severity: "high"`, downgraded to `"low"` for `read_only: true` sources) |
+| `[text](target.md)` | Target does NOT exist on disk (not `http(s)://`/`mailto:`, not strikethrough/legacy column/`ignore_broken_refs`) | Emit deterministic finding **`broken_link`** (`severity: "high"`, downgraded to `"low"` with `[read-only / likely upstream ref]` for `read_only: true` sources) |
 | `[text](#heading-slug)` | Internal anchor not matching any GitHub-style slugified heading in same file | Emit deterministic finding **`broken_anchor`** (`severity: "low"`) |
 | `` `path/to/file.md` `` (inline backtick) | Resolves to a file in `skeleton` (after suffix stripping) | Add structural edge (`depends_on`) |
-| `` `path/to/file.md` `` (inline backtick) | Contains placeholders (`<id>`, `{var}`, `$VAR`, `...`, or alphanumeric `..` range like `ADR-01..17`) OR first path segment is NOT an existing top-level dir in `--repo` | **Ignore** (runtime/illustrative path, zero false positives) |
-| `` `real_dir/missing.md` `` (inline backtick) | Does NOT exist on disk AND first segment IS an existing top-level dir in `--repo` AND not ignored by repo ignore rules or `profile.exclude` | Emit deterministic finding **`broken_ref`** (`severity: "medium"`, downgraded to `"low"` for `read_only: true` sources) |
+| `` `path/to/file.md` `` (inline backtick) | Contains placeholders (`<id>`, `{var}`, `$VAR`, `${VAR}`, `%VAR%/`, `~/`, `...`, or alphanumeric `..` range like `ADR-01..17`), inside `~~...~~`, OR first path segment is NOT an existing top-level dir in `--repo` | **Ignore** (runtime/host/illustrative path, zero false positives) |
+| `` `real_dir/missing.md` `` (inline backtick) | Does NOT exist on disk AND first segment IS an existing top-level dir in `--repo` AND not in a legacy table column AND not ignored by repo ignore rules, `profile.exclude`, or `profile.ignore_broken_refs` | Emit deterministic finding **`broken_ref`** (`severity: "medium"`, downgraded to `"low"` with `[read-only / likely upstream ref]` for `read_only: true` sources) |
 | `` `dir/*.md` `` (backtick glob) | Matches `>= 1` files in `skeleton` | Add `depends_on` edges to matched nodes |
-| `` `real_dir/*.md` `` (backtick glob) | First segment IS an existing top-level dir AND matches `0` files on disk AND not ignored by repo ignore rules or `profile.exclude` | Emit deterministic finding **`empty_glob`** (`severity: "medium"`, downgraded to `"low"` for `read_only: true` sources) |
+| `` `real_dir/*.md` `` (backtick glob) | First segment IS an existing top-level dir AND matches `0` files on disk AND not in a legacy table column AND not ignored by repo ignore rules, `profile.exclude`, or `profile.ignore_broken_refs` | Emit deterministic finding **`empty_glob`** (`severity: "medium"`, downgraded to `"low"` with `[read-only / likely upstream ref]` for `read_only: true` sources) |
 | `http://`, `https://`, `mailto:` | External URL | **Ignore** (100% offline / ZDR) |
-| Inside ```` ``` ... ``` ```` or `~~~ ... ~~~` | Any syntax | **Ignore** (masked out preserving line indices) |
+| Inside ```` ``` ... ``` ````, `~~~ ... ~~~`, or `~~...~~` | Any syntax | **Ignore** (masked out preserving line indices) |
 
 ### 5.4 Graph-Level Deterministic Checks (`collector.ts`, `graph_checks.ts`)
 - **Orphan Nodes (`orphan_node`, `severity: "low"`):** If `profile.anchors` is non-empty, run BFS from all anchor nodes over `structural_edges[]`; any non-anchor, non-exempt node unreachable from anchors is flagged as `orphan_node`.
@@ -861,7 +880,7 @@ fingerprint     = sha256(canonical_input).slice(0, 16)
    - `new[]`: absent in `prev.findings`, present in `curr.findings`.
    - `persistent[]`: present in both (record `severity_changed` if severity shifted).
    - `likely_ongoing?: LikelyOngoingMatch[]` *(added in `v0.1.2`)*: deterministic 1-to-N pairing pass executed **only** over remaining unmatched **cognitive** findings (`unmatchedPrev` × `unmatchedCurr`; never pair `deterministic` findings). Pairs `(prevF, currF)` match when `prevF.category === currF.category` AND either (a) node-set Jaccard similarity `|A ∩ B| / |A ∪ B| >= 0.5`, or (b) strict subset containment (`|A ∩ B| >= 1` and `|A ∩ B| === min(|A|, |B|)`) with either `min(|A|, |B|) >= 2` or at least one shared meaningful `topic_key` token (length `>= 4`, excluding generic stopwords `rule`, `spec`, `file`, `doc`, `node`, `check`, `sync`, `list`, `mode`, `step`). Grouped by `prevF` (`match_kind: "renamed"` for 1-to-1, `"split"` for 1-to-N) with `max_jaccard` (rounded to 2 decimals) and `severity_changed`. Claimed entries are removed from `resolved[]` and `new[]` so totals remain cleanly partitioned (`resolved + likely_ongoing(prev) + persistent === prev.findings.length`).
-3. Include `baseline_meta` fields `profile_name`, `commit_ref`, `branch`, `commit_subject` (`string | null`), `git_tag` (`string | null`), and `generated_at` (defaulting missing legacy `commit_subject`/`git_tag` to `null`).
+3. Include `baseline_meta` fields `profile_name`, `cog_audit_version` (`string | null`), `commit_ref`, `branch`, `commit_subject` (`string | null`), `git_tag` (`string | null`), and `generated_at` (defaulting missing legacy `cog_audit_version`/`commit_subject`/`git_tag` to `null`).
 4. Compute **Node & Budget Deltas**:
    - `nodes_added[]`, `nodes_removed[]`
    - `node_metric_deltas[]`: for common concrete nodes whose `bytes_crlf` or `lines` changed, record `delta_bytes_crlf`, `delta_lines`, `delta_tokens`.

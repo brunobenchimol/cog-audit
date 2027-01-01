@@ -2,7 +2,7 @@
 
 - **Spec ID:** `002`
 - **Status:** Implemented *(all live canary and blind historical backtest acceptance gates passed in `v0.1.1`)*
-- **Target Version:** `v0.1.2`
+- **Target Version:** `v0.1.3`
 - **Date:** 2026-12-31
 - **Related ADRs:** ADR-001, ADR-002, ADR-003, ADR-005, ADR-006, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
@@ -74,9 +74,11 @@ Trigger Pass 1 ONLY if `--profile <path>` was not provided AND `<repo>/.cog-audi
 2. **Read `repo-map.json`:** Inspect `candidates[]` (including `signal: "agentic_standard"`, `h1`, `frontmatter_keys`, and 10-line `preview_lines`), `ignored_by_repo_rules[]`, `possible_data_dirs[]`, `truncated_dirs[]`, and `compacted_dirs[]`.
 3. **Selective Subtree Inspection (Optional):** If `truncated_dirs[]` lists a directory referenced by root documentation or likely to hold instructions/specs (e.g., a deep `docs/` or `prompts/` folder), run `cog-audit discover --repo "<target_repo>" --path "<dir>" --json` to inspect it before proposing the profile. NEVER inspect directories listed in `possible_data_dirs[]` unless the user explicitly confirms they are safe non-sensitive instruction folders.
 4. **Draft Profile Strictly Per Spec 001 Schema A:**
-   - Construct a valid `.cog-audit.json` object obeying `additionalProperties: false` (allowed top-level keys ONLY: `schema_version`, `profile_name`, `output_dir`, `report_lang`, `anchors`, `include`, `exclude`, `read_only`, `node_types`, `context_groups`, `budgets`, `forbidden_patterns`, `corpus_packing`).
+   - Construct a valid `.cog-audit.json` object obeying `additionalProperties: false` (allowed top-level keys ONLY: `schema_version`, `profile_name`, `display_name`, `output_dir`, `report_lang`, `anchors`, `include`, `exclude`, `ignore_broken_refs`, `read_only`, `node_types`, `context_groups`, `budgets`, `forbidden_patterns`, `corpus_packing`).
+   - Omit `display_name` by default unless the user explicitly asks for a custom alias.
    - Always set a portable `output_dir: "{tmp}/cog-audit/<profile_slug>"` (never host-absolute paths).
    - Add all flagged `possible_data_dirs[]` and obvious non-cognitive/archive files (changelogs, historical roadmaps, test suites) to `exclude`.
+   - Propose `ignore_broken_refs` entries when discovery or inspection spots ephemeral CLI/eval directories or host-global paths referenced in prose without hiding real files from discovery.
    - Identify synced/generated specs for `read_only`.
    - Group bootstrap/always-loaded files under `context_groups` with `"mode": "co_loaded"`, and isolated worker personas (if present) under `"mode": "mutually_exclusive"`.
    - Set optional `anchor_inheritance` (`"inherited" | "isolated" | "unknown"`) on `context_groups[]` only when the target repository clearly documents whether group members inherit anchor files; otherwise omit it (defaults implicitly to `"unknown"`).
@@ -122,10 +124,15 @@ Evaluate the full corpus holistically against the declared `anchors` and `archit
   - `"isolated"`: Members run standalone without anchor injection — omission of critical anchor constraints inside a worker **IS** a real architectural gap.
   - `"unknown"` (or omitted): Flag the inheritance ambiguity neutrally without prescribing blind duplication of anchor rules into every worker.
 
-- **Control-Flow & Temporal Phase Gating (Added in `v0.1.1`):**
-  - Before emitting `write_conflict`: verify whether the involved actors can run concurrently / in parallel fan-out or without guaranteed sequential ordering inside the same mode or branch. Strictly sequential phases MUST NOT be flagged as `write_conflict` (evaluate `quarantine_violation` only if residual state from Phase A demonstrably contaminates Phase B isolation within the same mode/branch).
+- **Control-Flow & Temporal Phase Gating (`BUG-01`, refined in `v0.1.3`):**
+  - Before emitting `write_conflict` or dismissing a shared-file pattern, execute an explicit **mandatory 2-branch check**:
+    - *Branch 1 (Concurrent / Unordered writes to the same file):* actors can run in parallel fan-out or without guaranteed ordering in the same mode/branch → evaluate `write_conflict`.
+    - *Branch 2 (Sequential execution sharing a mutable accumulator/state file):* do **NOT** emit `write_conflict`, but **MUST check residual state contamination** — if Phase 1 writes/merges biased, filtered, stance-tagged, or draft state into the shared file and Phase 2 operates under isolation, neutrality, or quarantine rules in the same workspace/accumulator, **MUST emit `quarantine_violation` (`high`)** (never drop silently).
   - Before emitting `contradiction` at `high`/`critical` (or `quarantine_violation` where rules appear to conflict): check for conditional mode, phase, or turn gating (`if/else`, Turn 1 vs. Turn N, Mode A vs. Mode B) that renders the rules mutually disjoint at runtime. When only a formal cross-reference is missing in the parent document, classify as `low`/`medium` (`drift` or low `contradiction`), never `high`/`critical`.
   - Detect **genuine unconditional circular loading/delegation loops** (A unconditionally requires loading or invoking B, and B unconditionally loops back to A without a stop condition) and report them under the existing `contradiction` category enum to preserve `schema_version: 1` compatibility. Never flag ordinary hypertext cross-references or prohibition clauses.
+- **Epistemic Neutrality for `read_only` Specs (`BUG-02`, added in `v0.1.3`):** `read_only` synced specs are documentation mirrors that may lag behind upstream code — NEVER treat them as infallible runtime truth. On divergence between writable governance and a `read_only` spec, frame the finding as a bilateral contract divergence without asserting runtime behavior and recommend verifying the upstream source of truth **FIRST** before editing writable governance or regenerating specs.
+- **Global-Replacement / Systematic Drift Recall (`BUG-04`, added in `v0.1.3`):** When detecting systematic drift (e.g., blind string replacement, stale version/count/constant), scan **ALL** occurrences of the same pattern across the entire file AND across other corpus files touched by the same mechanism/version before finalizing the finding.
+- **Severity Calibration (`UX-03`, added in `v0.1.3`):** Omissions in subordinate files already mitigated by `anchor_inheritance: "inherited"` or fail-safe runtime behavior should be scored `low` (defense-in-depth); reserve `high`/`critical` for real routing deadlocks, unmitigated missing rules, or active quarantine/isolation breaks.
 
 1. **Constitutional & Cross-File Contradictions (`contradicts` → `contradiction`):**
    - Two instructions prescribe incompatible behaviors, precedence rules, output paths, or constraints without an explicit override or runtime mode/phase gating clause.
@@ -156,7 +163,7 @@ Write `{output_dir}/delta.json` obeying **all** of these hard rules:
 4. **Anchored Virtual Nodes Only:** Every entry in `virtual_nodes[]` MUST be referenced by at least one `semantic_edge` or `finding`. Do not invent decorative artifacts.
 5. **Verbatim Evidence & Exact Source Lines:**
    - Every finding MUST include at least one `evidence` entry with exact relative `path` (from `skeleton.nodes[].path`), `line_start` / `line_end` copied directly from the `NNNN |` corpus prefix, and a short **verbatim** `quote` (`<= 500` characters, copied character-for-character from those lines in the file's original language) to avoid Tier 1 schema retries.
-6. **Read-Only Guardrail:** Before writing `recommendation`, check whether any involved node has `read_only: true`. NEVER suggest editing a `read_only` file directly; instruct updating its upstream generator/source or updating the referencing non-readonly instruction file.
+6. **Read-Only Guardrail & Epistemic Neutrality:** Before writing `recommendation`, check whether any involved node has `read_only: true`. NEVER suggest editing a `read_only` file directly and NEVER treat a synced spec as infallible runtime truth; frame divergences bilaterally and recommend verifying the upstream source of truth first before editing writable governance or regenerating specs.
 7. **Stable `topic_key`:** Assign each finding a concise, language-independent English `snake_case` slug (`^[a-z0-9_]{3,64}$`, e.g., `orchestrator_spec_quarantine_conflict`) describing the underlying issue so `--compare` fingerprints stay stable across runs.
 8. **Signal-Over-Noise Discipline:** Prioritize real architectural defects (`critical`, `high`, `medium`). Do not pad `delta.json` with stylistic nitpicks, typo fixes, or speculative issues lacking concrete textual evidence.
 

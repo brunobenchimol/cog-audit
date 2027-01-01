@@ -206,3 +206,4 @@ cog-audit/
 ## Roadmap (Post-v0.1 / Future Releases)
 
 - **Zero-Binary / Pure-Cognitive Mode (Future):** Optional LLM-only execution profile using native IDE read/glob tools and Markdown report output for security-restricted environments where executing compiled third-party binaries is disallowed (trading deterministic token efficiency and offline Cytoscape HTML for zero binary footprint).
+- **Language-Agnostic Historical Reference Resolution (Future):** Replacing static EN/PT legacy-column regexes with structural table heuristics (e.g., `old -> new` column pairs) and optional Stage 2 contextual annotation of deterministic `broken_ref` candidates across any human language without silently deleting findings.

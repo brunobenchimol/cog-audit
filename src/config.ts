@@ -4,14 +4,30 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { getEmbeddedAsset } from "./embedded_assets.ts";
 import {
+  DEFAULT_SINGLE_PASS_MAX_TOKENS,
+  MIN_SINGLE_PASS_MAX_TOKENS,
   type ProfileConfig,
   type ValidationDiagnostic,
   validateProfile,
 } from "./schema_profile.ts";
 
+export { DEFAULT_SINGLE_PASS_MAX_TOKENS, MIN_SINGLE_PASS_MAX_TOKENS };
+
+export type ExecutionRegime = "single_pass" | "map_reduce";
+
 export const COG_AUDIT_VERSION = "0.1.3";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
+
+/**
+ * Selects the binary Stage 2 execution regime solely from estimated token volume.
+ */
+export function resolveRecommendedRegime(
+  estimatedTokens: number,
+  singlePassMaxTokens: number,
+): ExecutionRegime {
+  return estimatedTokens <= singlePassMaxTokens ? "single_pass" : "map_reduce";
+}
 
 /**
  * Returns the active CLI version (embedded `VERSION` when compiled, falling

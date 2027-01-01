@@ -67,6 +67,7 @@ export interface ProfileConfig {
   display_name?: string;
   output_dir?: string;
   report_lang?: string;
+  single_pass_max_tokens?: number;
   anchors?: string[];
   include: string[];
   exclude?: string[];
@@ -85,6 +86,9 @@ export interface ValidationDiagnostic {
   allowed_values?: string[];
 }
 
+export const DEFAULT_SINGLE_PASS_MAX_TOKENS = 400_000;
+export const MIN_SINGLE_PASS_MAX_TOKENS = 1_000;
+
 const DEFAULT_TARGET_BYTES = 32768;
 const DEFAULT_GRACE_BYTES = 40960;
 const DEFAULT_HARD_SPLIT_BYTES = 46080;
@@ -95,8 +99,8 @@ const FORBIDDEN_ID_RE = /^[a-z0-9_]{3,64}$/;
 
 const ROOT_KEYS = [
   "schema_version", "profile_name", "display_name", "output_dir", "report_lang",
-  "anchors", "include", "exclude", "ignore_broken_refs", "read_only", "node_types",
-  "context_groups", "budgets", "forbidden_patterns", "corpus_packing",
+  "single_pass_max_tokens", "anchors", "include", "exclude", "ignore_broken_refs",
+  "read_only", "node_types", "context_groups", "budgets", "forbidden_patterns", "corpus_packing",
 ] as const;
 const NODE_TYPE_KEYS = ["glob", "type"] as const;
 const CONTEXT_GROUP_KEYS = ["name", "mode", "anchor_inheritance", "files"] as const;
@@ -264,6 +268,13 @@ export function validateProfile(input: unknown): ValidationDiagnostic[] {
   if (input.display_name !== undefined) checkString(input.display_name, "$.display_name", diags, { min: 1, max: 80, trimNonEmpty: true });
   if (input.output_dir !== undefined) checkString(input.output_dir, "$.output_dir", diags, { min: 1, max: 260 });
   if (input.report_lang !== undefined) checkString(input.report_lang, "$.report_lang", diags, { pattern: REPORT_LANG_RE });
+  if (input.single_pass_max_tokens !== undefined) {
+    if (typeof input.single_pass_max_tokens !== "number" || !Number.isSafeInteger(input.single_pass_max_tokens)) {
+      addDiag(diags, "INVALID_TYPE", "$.single_pass_max_tokens", "Expected a safe integer.");
+    } else if (input.single_pass_max_tokens < MIN_SINGLE_PASS_MAX_TOKENS) {
+      addDiag(diags, "INVALID_RANGE", "$.single_pass_max_tokens", `Value ${input.single_pass_max_tokens} must be >= ${MIN_SINGLE_PASS_MAX_TOKENS}.`);
+    }
+  }
   if (input.anchors !== undefined) checkStringArray(input.anchors, "$.anchors", diags);
   if ("include" in input) checkStringArray(input.include, "$.include", diags, 1);
   if (input.exclude !== undefined) checkStringArray(input.exclude, "$.exclude", diags);

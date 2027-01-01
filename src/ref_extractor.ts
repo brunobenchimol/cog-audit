@@ -4,6 +4,7 @@ import { compileGlob, compileScopeGlob, makeTopicKey, normalizeRepoPath } from "
 import { isHardBlocked, isUniversalIgnoredDir, resolveSafeRealPath } from "./ignore.ts";
 import {
   buildLegacyTableRanges,
+  compileIgnoreBrokenRefMatcher,
   isHostOrTemplatePath,
   isInLegacyRange,
   isRangePlaceholder,
@@ -233,11 +234,8 @@ export function extractReferences(input: RefExtractorInput): RefExtractorOutput 
   const legacyTableRanges = buildLegacyTableRanges(fencedMaskedLines);
   const localSlugs = input.headingSlugsByPath.get(input.sourcePath) ?? extractHeadingSlugs(lfContent);
   const excludeRegexes = (input.excludePatterns ?? []).map(compileScopeGlob);
-  const ignoreBrokenRefRegexes = (input.ignoreBrokenRefs ?? []).map(compileScopeGlob);
-  const isIgnoredBrokenRef = (rel: string): boolean => {
-    const clean = normalizeRepoPath(rel);
-    return ignoreBrokenRefRegexes.some((re) => re.test(clean));
-  };
+  const ignoreBrokenRefMatchers = (input.ignoreBrokenRefs ?? []).map(compileIgnoreBrokenRefMatcher);
+  const isIgnoredBrokenRef = (rel: string): boolean => ignoreBrokenRefMatchers.some((match) => match(rel));
   const isExcluded = (rel: string): boolean =>
     excludeRegexes.some((re) => re.test(rel)) ||
     isIgnoredBrokenRef(rel) ||

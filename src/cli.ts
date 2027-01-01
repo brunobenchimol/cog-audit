@@ -2,9 +2,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, getHelpText, getSingleFlag, parseFlags } from "./cli_args.ts";
-import { printError, runBundle, runInstall, runValidate } from "./cli_handlers.ts";
+import { parseSinglePassMaxTokensFlag, printCodedError, printError, runBundle, runInstall, runValidate } from "./cli_handlers.ts";
 import { ProfileLoadError, collectRepository } from "./collector.ts";
-import { getCliVersion, toWslWindowsPath } from "./config.ts";
+import { MIN_SINGLE_PASS_MAX_TOKENS, getCliVersion, toWslWindowsPath } from "./config.ts";
 import { discoverRepository } from "./discover.ts";
 import { DEFAULT_MAX_DEPTH } from "./presets/agentic_patterns.ts";
 
@@ -86,11 +86,12 @@ function runDiscover(args: string[]): number {
 function runCollect(args: string[]): number {
   const { parsed, error } = parseFlags(
     args,
-    new Set(["--repo", "--profile", "--out", "--report-lang"]),
+    new Set(["--repo", "--profile", "--out", "--report-lang", "--single-pass-max-tokens"]),
     new Set(["--json", "--help"]),
   );
   if (error || !parsed) {
-    console.error(`Error: ${error ?? "Invalid arguments."}`);
+    const wantsJson = args.includes("--json");
+    printCodedError("INVALID_ARGUMENT", error ?? "Invalid arguments.", wantsJson, "collect");
     return EXIT_USAGE;
   }
   if (parsed.booleans.has("--help")) { console.log(getHelpText()); return EXIT_OK; }
@@ -100,12 +101,28 @@ function runCollect(args: string[]): number {
   const profileFlag = getSingleFlag(parsed, "--profile");
   const outFlag = getSingleFlag(parsed, "--out");
   const langFlag = getSingleFlag(parsed, "--report-lang");
-  for (const f of [repoFlag, profileFlag, outFlag, langFlag]) {
-    if (f.error) { console.error(`Error: ${f.error}`); return EXIT_USAGE; }
+  const maxTokensFlag = getSingleFlag(parsed, "--single-pass-max-tokens");
+  for (const f of [repoFlag, profileFlag, outFlag, langFlag, maxTokensFlag]) {
+    if (f.error) { printCodedError("INVALID_ARGUMENT", f.error, wantsJson, "collect"); return EXIT_USAGE; }
   }
   if (!repoFlag.value) {
-    console.error("Error: Missing required flag '--repo <dir>'.");
+    printCodedError("INVALID_ARGUMENT", "Missing required flag '--repo <dir>'.", wantsJson, "collect");
     return EXIT_USAGE;
+  }
+
+  let singlePassMaxTokens: number | undefined;
+  if (maxTokensFlag.value !== undefined) {
+    const parsedMax = parseSinglePassMaxTokensFlag(maxTokensFlag.value);
+    if (parsedMax === null) {
+      printCodedError(
+        "INVALID_ARGUMENT",
+        `Flag '--single-pass-max-tokens' must be a safe integer >= ${MIN_SINGLE_PASS_MAX_TOKENS}, received '${maxTokensFlag.value}'.`,
+        wantsJson,
+        "collect",
+      );
+      return EXIT_USAGE;
+    }
+    singlePassMaxTokens = parsedMax;
   }
 
   const repoRoot = path.resolve(repoFlag.value);
@@ -115,11 +132,12 @@ function runCollect(args: string[]): number {
   }
 
   try {
-    const { skeleton, skeletonPath, chunkPaths } = collectRepository({
+    const { skeleton, skeletonPath, skeletonBriefPath, chunkPaths } = collectRepository({
       repoRoot,
       profilePath: profileFlag.value,
       outDir: outFlag.value,
       reportLang: langFlag.value,
+      singlePassMaxTokens,
     });
     const wslWindowsPath = toWslWindowsPath(skeletonPath);
     if (wantsJson) {
@@ -127,7 +145,11 @@ function runCollect(args: string[]): number {
         ok: true,
         command: "collect",
         skeleton_path: skeletonPath,
+        skeleton_brief_path: skeletonBriefPath,
         ...(wslWindowsPath ? { wsl_windows_path: wslWindowsPath } : {}),
+        estimated_tokens: skeleton.meta.total_estimated_tokens,
+        single_pass_max_tokens: skeleton.meta.single_pass_max_tokens,
+        recommended_regime: skeleton.meta.recommended_regime,
         chunks: skeleton.chunks.map((c) => ({ file: c.file, bytes: c.bytes, entries: c.entries.length })),
         meta: {
           profile_name: skeleton.meta.profile_name,
@@ -137,6 +159,8 @@ function runCollect(args: string[]): number {
           total_bytes_crlf: skeleton.meta.total_bytes_crlf,
           total_lines: skeleton.meta.total_lines,
           total_estimated_tokens: skeleton.meta.total_estimated_tokens,
+          single_pass_max_tokens: skeleton.meta.single_pass_max_tokens,
+          recommended_regime: skeleton.meta.recommended_regime,
         },
         counts: {
           anchors: skeleton.anchors.length,
@@ -149,9 +173,10 @@ function runCollect(args: string[]): number {
       }, null, 2));
     } else {
       console.log(`Collection complete: ${skeletonPath}`);
+      console.log(`Brief: ${skeletonBriefPath}`);
       if (wslWindowsPath) console.log(`Windows path: ${wslWindowsPath}`);
       console.log(`Nodes: ${skeleton.nodes.length} | Edges: ${skeleton.structural_edges.length} | Findings: ${skeleton.deterministic_findings.length} | Chunks: ${chunkPaths.length}`);
-      console.log(`Bytes (LF/CRLF): ${skeleton.meta.total_bytes_lf}/${skeleton.meta.total_bytes_crlf} | Lines: ${skeleton.meta.total_lines} | Est. tokens: ${skeleton.meta.total_estimated_tokens}`);
+      console.log(`Bytes (LF/CRLF): ${skeleton.meta.total_bytes_lf}/${skeleton.meta.total_bytes_crlf} | Lines: ${skeleton.meta.total_lines} | Est. tokens: ${skeleton.meta.total_estimated_tokens} | Regime: ${skeleton.meta.recommended_regime} (max: ${skeleton.meta.single_pass_max_tokens})`);
     }
     return EXIT_OK;
   } catch (err) {

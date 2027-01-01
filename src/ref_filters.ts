@@ -1,3 +1,5 @@
+import { compileScopeGlob, normalizeRepoPath } from "./glob.ts";
+
 /**
  * Context-aware filters for Markdown reference extraction (Spec 001 Section 5.3).
  * Masks strikethrough spans, recognizes host/environment/template paths, and
@@ -174,4 +176,25 @@ export function buildLegacyTableRanges(maskedLines: readonly string[]): (LegacyC
 /** Returns true when a match offset falls inside a legacy table column cell. */
 export function isInLegacyRange(ranges: readonly LegacyColumnRange[] | null | undefined, pos: number): boolean {
   return ranges ? ranges.some((r) => pos >= r.start && pos < r.end) : false;
+}
+
+/**
+ * Compiles an `ignore_broken_refs` pattern matcher (Spec 005 Section 2.3).
+ * Patterns ending with `/**` match both descendant paths (`dir/a.json`) and
+ * the bare directory prefix itself (`dir` or `dir/`).
+ */
+export function compileIgnoreBrokenRefMatcher(rawPattern: string): (relPath: string) => boolean {
+  const norm = normalizeRepoPath(rawPattern.trim());
+  if (!norm) return () => false;
+  if (norm.endsWith("/**")) {
+    const dirPrefix = norm.slice(0, -3).replace(/\/+$/, "");
+    if (!dirPrefix) return () => true;
+    const prefixRe = compileScopeGlob(`${dirPrefix}/`);
+    return (relPath: string): boolean => {
+      const clean = normalizeRepoPath(relPath).replace(/\/+$/, "");
+      return prefixRe.test(clean);
+    };
+  }
+  const re = compileScopeGlob(norm);
+  return (relPath: string): boolean => re.test(normalizeRepoPath(relPath));
 }

@@ -196,4 +196,33 @@ describe("validateProfile (.cog-audit.json)", () => {
     nonStrRefs.ignore_broken_refs = [123];
     expect(validateProfile(nonStrRefs).some((d) => d.code === "INVALID_TYPE" && d.json_path === "$.ignore_broken_refs[0]")).toBe(true);
   });
+
+  test("validates optional single_pass_max_tokens safe integer >= 1000", () => {
+    for (const valid of [undefined, 1000, 400_000] as const) {
+      const profile = validBaseProfile();
+      if (valid === undefined) delete profile.single_pass_max_tokens;
+      else profile.single_pass_max_tokens = valid;
+      expect(validateProfile(profile)).toEqual([]);
+    }
+
+    for (const badRange of [0, -5, 999] as const) {
+      const profile = validBaseProfile();
+      profile.single_pass_max_tokens = badRange;
+      expect(
+        validateProfile(profile).some(
+          (d) => d.code === "INVALID_RANGE" && d.json_path === "$.single_pass_max_tokens",
+        ),
+      ).toBe(true);
+    }
+
+    for (const badType of [12.5, "400000", Number.MAX_SAFE_INTEGER + 1000, NaN, Infinity] as const) {
+      const profile = validBaseProfile();
+      profile.single_pass_max_tokens = badType;
+      expect(
+        validateProfile(profile).some(
+          (d) => d.code === "INVALID_TYPE" && d.json_path === "$.single_pass_max_tokens",
+        ),
+      ).toBe(true);
+    }
+  });
 });

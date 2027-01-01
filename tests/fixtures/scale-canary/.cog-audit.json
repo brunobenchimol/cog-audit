@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "profile_name": "scale-canary",
+  "report_lang": "en-US",
+  "anchors": [
+    "AGENTS.md",
+    "docs/adr/ADR-001-release-policy.md"
+  ],
+  "include": [
+    "AGENTS.md",
+    "docs/adr/*.md",
+    "specs/*.md",
+    "workflows/*.md",
+    "core/*.md",
+    "workers/*.md",
+    "playbooks/*.md",
+    "config/*.json"
+  ],
+  "exclude": [
+    "work/**"
+  ],
+  "ignore_broken_refs": [
+    "work/evals/**"
+  ],
+  "read_only": [
+    "specs/upstream-contract.md"
+  ],
+  "node_types": [
+    { "glob": "AGENTS.md", "type": "architecture_rule" },
+    { "glob": "docs/adr/*.md", "type": "architecture_rule" },
+    { "glob": "specs/*.md", "type": "spec" },
+    { "glob": "workflows/*.md", "type": "workflow" },
+    { "glob": "core/*.md", "type": "persona" },
+    { "glob": "workers/*.md", "type": "persona" },
+    { "glob": "playbooks/*.md", "type": "playbook" },
+    { "glob": "config/*.json", "type": "tool_dep" }
+  ],
+  "context_groups": [
+    {
+      "name": "control_plane",
+      "mode": "co_loaded",
+      "anchor_inheritance": "inherited",
+      "files": [
+        "AGENTS.md",
+        "docs/adr/ADR-001-release-policy.md",
+        "core/planner.md",
+        "core/reviewer.md"
+      ]
+    },
+    {
+      "name": "execution_workers",
+      "mode": "mutually_exclusive",
+      "anchor_inheritance": "isolated",
+      "files": [
+        "workers/collector.md",
+        "workers/notifier.md",
+        "workers/publisher.md"
+      ]
+    },
+    {
+      "name": "operations_playbooks",
+      "mode": "co_loaded",
+      "anchor_inheritance": "inherited",
+      "files": [
+        "workflows/pipeline.md",
+        "playbooks/triage.md",
+        "playbooks/recovery.md"
+      ]
+    }
+  ]
+}

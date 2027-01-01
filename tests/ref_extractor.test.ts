@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { compileScopeGlob } from "../src/glob.ts";
 import {
   collectTopLevelDirs,
   extractHeadingSlugs,
@@ -341,5 +342,54 @@ describe("ref_extractor", () => {
         ref: "Inline path reference 'docs/pt_missing.md' does not exist on disk.",
       },
     ]);
+  });
+
+  it("matches bare directory prefixes for ignore_broken_refs dir/** without altering include/exclude globs", () => {
+    const root = createTempRepo({
+      "AGENTS.md": "# Agents\n",
+      "tmp/anchor.txt": "keep\n",
+      "docs/live.md": "# Live\n",
+    });
+
+    const content = [
+      "1. Bare dir ref: `tmp/evals`",
+      "2. Trailing slash dir ref: `tmp/evals/`",
+      "3. Nested missing file ref: `tmp/evals/sub/a.json`",
+      "4. Bare dir markdown link: [Evals](tmp/evals)",
+      "5. Unrelated sibling broken ref: `tmp/evals2/miss.json`",
+      "6. Unrelated dir broken ref: `docs/not_ignored.md`",
+    ].join("\n");
+
+    const { findings } = extractReferences({
+      sourceNodeId: "architecture_rule:agents",
+      sourcePath: "AGENTS.md",
+      content,
+      repoRoot: root,
+      skeletonNodesByPath: new Map([
+        ["AGENTS.md", "architecture_rule:agents"],
+        ["docs/live.md", "doc:docs_live"],
+      ]),
+      headingSlugsByPath: new Map(),
+      topLevelDirs: collectTopLevelDirs(root),
+      ignoreBrokenRefs: ["tmp/evals/**"],
+    });
+
+    expect(findings.map((f) => ({ cat: f.category, line: f.evidence[0]?.line_start, summary: f.summary }))).toEqual([
+      {
+        cat: "broken_ref",
+        line: 5,
+        summary: "Inline path reference 'tmp/evals2/miss.json' does not exist on disk.",
+      },
+      {
+        cat: "broken_ref",
+        line: 6,
+        summary: "Inline path reference 'docs/not_ignored.md' does not exist on disk.",
+      },
+    ]);
+
+    // Ensure compileScopeGlob for include/exclude retains strict dir/** semantics.
+    const scopeRe = compileScopeGlob("tmp/evals/**");
+    expect(scopeRe.test("tmp/evals/sub/a.json")).toBe(true);
+    expect(scopeRe.test("tmp/evals")).toBe(false);
   });
 });

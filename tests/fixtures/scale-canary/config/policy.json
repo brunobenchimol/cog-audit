@@ -1,0 +1,6 @@
+{
+  "require_manual_review": true,
+  "max_retry_attempts": 2,
+  "handoff_file": "runtime/handoff.json",
+  "eval_directory": "work/evals"
+}

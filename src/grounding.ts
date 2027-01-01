@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { NodeBudget, Skeleton, SkeletonContextGroup } from "./collector.ts";
+import { type ExecutionRegime, resolveRecommendedRegime } from "./config.ts";
 import { computeFindingFingerprint, type SnapshotDiff } from "./diff.ts";
 import { isWithinRepoRoot, resolveSafeRealPath } from "./ignore.ts";
 import {
@@ -112,6 +113,8 @@ export interface BundlePayload {
     total_bytes_crlf: number;
     total_lines: number;
     total_estimated_tokens: number;
+    single_pass_max_tokens?: number;
+    recommended_regime?: ExecutionRegime;
     counts: BundleCounts;
     grounding_summary: GroundingSummary;
   };
@@ -451,6 +454,14 @@ export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options:
       total_bytes_crlf: skeleton.meta.total_bytes_crlf,
       total_lines: skeleton.meta.total_lines,
       total_estimated_tokens: skeleton.meta.total_estimated_tokens,
+      ...(skeleton.meta.single_pass_max_tokens !== undefined
+        ? { single_pass_max_tokens: skeleton.meta.single_pass_max_tokens }
+        : {}),
+      ...(skeleton.meta.recommended_regime !== undefined
+        ? { recommended_regime: skeleton.meta.recommended_regime }
+        : skeleton.meta.single_pass_max_tokens !== undefined
+          ? { recommended_regime: resolveRecommendedRegime(skeleton.meta.total_estimated_tokens, skeleton.meta.single_pass_max_tokens) }
+          : {}),
       counts,
       grounding_summary: groundingSummary,
     },

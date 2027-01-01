@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { BundleError, bundleAuditHtml, loadSkeletonFile } from "./bundler.ts";
 import { EXIT_FATAL, EXIT_OK, EXIT_USAGE, getHelpText, getSingleFlag, parseFlags } from "./cli_args.ts";
-import { loadProfile } from "./config.ts";
+import { MIN_SINGLE_PASS_MAX_TOKENS, loadProfile } from "./config.ts";
 import { groundAndMerge } from "./grounding.ts";
 import { type InstallIde, type InstallScope, installSkill } from "./install.ts";
 import { loadDelta } from "./schema_delta.ts";
@@ -10,6 +10,31 @@ import type { ValidationDiagnostic } from "./schema_profile.ts";
 
 export function printError(message: string, wantsJson: boolean): void {
   console.error(wantsJson ? JSON.stringify({ ok: false, error: message }) : `Error: ${message}`);
+}
+
+export function printCodedError(
+  code: string,
+  message: string,
+  wantsJson: boolean,
+  command?: string,
+): void {
+  if (wantsJson) {
+    console.error(JSON.stringify({ ok: false, ...(command ? { command } : {}), code, error: message }));
+    return;
+  }
+  console.error(`Error [${code}]: ${message}`);
+}
+
+/**
+ * Parses and validates `--single-pass-max-tokens <int>` strictly as a safe
+ * integer >= `MIN_SINGLE_PASS_MAX_TOKENS`. Returns `null` when invalid.
+ */
+export function parseSinglePassMaxTokensFlag(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^[0-9]+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < MIN_SINGLE_PASS_MAX_TOKENS) return null;
+  return value;
 }
 
 export function printValidationErrors(

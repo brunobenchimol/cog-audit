@@ -9,7 +9,7 @@ export function getHelpText(): string {
 
 Usage:
   cog-audit discover --repo <dir> [--path <subpath>...] [--max-depth <int>] [--out <dir>] [--json]
-  cog-audit collect  --repo <dir> [--profile <path>] [--out <dir>] [--report-lang <bcp47>] [--json]
+  cog-audit collect  --repo <dir> [--profile <path>] [--out <dir>] [--report-lang <bcp47>] [--single-pass-max-tokens <int>] [--json]
   cog-audit validate --profile <path> [--json]
   cog-audit validate --delta <path> --skeleton <path> [--repo <dir>] [--json]
   cog-audit bundle   --skeleton <path> --delta <path> [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]

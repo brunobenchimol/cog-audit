@@ -4,11 +4,15 @@ import * as path from "node:path";
 import {
   DEFAULT_PROFILE_FILENAME,
   DEFAULT_REPORT_LANG,
+  DEFAULT_SINGLE_PASS_MAX_TOKENS,
+  MIN_SINGLE_PASS_MAX_TOKENS,
+  type ExecutionRegime,
   getCliVersion,
   getGitMetadata,
   loadProfile,
   readRepoName,
   resolveOutputDir,
+  resolveRecommendedRegime,
 } from "./config.ts";
 import { type ChunkManifest, type PackableNode, packCorpus } from "./corpus_packer.ts";
 import {
@@ -28,6 +32,7 @@ import {
   extractHeadingSlugs,
   extractReferences,
 } from "./ref_extractor.ts";
+import { renderSkeletonBrief } from "./skeleton_brief.ts";
 import type {
   AnchorInheritanceMode,
   BudgetRule,
@@ -91,6 +96,8 @@ export interface Skeleton {
     total_bytes_crlf: number;
     total_lines: number;
     total_estimated_tokens: number;
+    single_pass_max_tokens?: number;
+    recommended_regime?: ExecutionRegime;
   };
   anchors: string[];
   context_groups: SkeletonContextGroup[];
@@ -105,11 +112,13 @@ export interface CollectOptions {
   profilePath?: string;
   outDir?: string;
   reportLang?: string;
+  singlePassMaxTokens?: number;
 }
 
 export interface CollectResult {
   skeleton: Skeleton;
   skeletonPath: string;
+  skeletonBriefPath: string;
   chunkPaths: string[];
 }
 
@@ -295,6 +304,15 @@ export function collectRepository(options: CollectOptions): CollectResult {
     );
   }
   const profile = loaded.profile;
+  const singlePassMaxTokens =
+    options.singlePassMaxTokens ??
+    profile.single_pass_max_tokens ??
+    DEFAULT_SINGLE_PASS_MAX_TOKENS;
+  if (!Number.isSafeInteger(singlePassMaxTokens) || singlePassMaxTokens < MIN_SINGLE_PASS_MAX_TOKENS) {
+    throw new Error(
+      `[INVALID_ARGUMENT] single_pass_max_tokens must be a safe integer >= ${MIN_SINGLE_PASS_MAX_TOKENS}, received '${String(singlePassMaxTokens)}'.`,
+    );
+  }
   const reportLang = options.reportLang ?? profile.report_lang ?? DEFAULT_REPORT_LANG;
   const outDir = resolveOutputDir(profile.output_dir, profile.profile_name, options.outDir);
 
@@ -430,6 +448,7 @@ export function collectRepository(options: CollectOptions): CollectResult {
   const { chunks, filesWritten } = packCorpus(packables, { outDir, packing: profile.corpus_packing });
 
   const gitMeta = getGitMetadata(canonicalRoot);
+  const totalEstimatedTokens = nodes.reduce((s, n) => s + n.estimated_tokens, 0);
   const skeleton: Skeleton = {
     schema_version: 1,
     meta: {
@@ -448,7 +467,9 @@ export function collectRepository(options: CollectOptions): CollectResult {
       total_bytes_lf: nodes.reduce((s, n) => s + n.bytes_lf, 0),
       total_bytes_crlf: nodes.reduce((s, n) => s + n.bytes_crlf, 0),
       total_lines: nodes.reduce((s, n) => s + n.lines, 0),
-      total_estimated_tokens: nodes.reduce((s, n) => s + n.estimated_tokens, 0),
+      total_estimated_tokens: totalEstimatedTokens,
+      single_pass_max_tokens: singlePassMaxTokens,
+      recommended_regime: resolveRecommendedRegime(totalEstimatedTokens, singlePassMaxTokens),
     },
     anchors: anchorIds,
     context_groups: contextGroups,
@@ -460,6 +481,8 @@ export function collectRepository(options: CollectOptions): CollectResult {
 
   fs.mkdirSync(outDir, { recursive: true });
   const skeletonPath = path.join(outDir, "skeleton.json");
+  const skeletonBriefPath = path.join(outDir, "skeleton-brief.md");
   fs.writeFileSync(skeletonPath, `${JSON.stringify(skeleton, null, 2)}\n`, "utf8");
-  return { skeleton, skeletonPath, chunkPaths: filesWritten };
+  fs.writeFileSync(skeletonBriefPath, renderSkeletonBrief(skeleton), "utf8");
+  return { skeleton, skeletonPath, skeletonBriefPath, chunkPaths: filesWritten };
 }

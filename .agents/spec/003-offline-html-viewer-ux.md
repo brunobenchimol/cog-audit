@@ -2,7 +2,7 @@
 
 - **Spec ID:** `003`
 - **Status:** Implemented
-- **Target Version:** `v0.1.2`
+- **Target Version:** `v0.1.3`
 - **Date:** 2026-12-31
 - **Related ADRs:** ADR-006, ADR-007, ADR-008
 - **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
@@ -16,14 +16,16 @@ This specification defines the complete user experience, visual grammar, interac
 ### Non-Negotiable Constraints
 1. **100% Offline & `file://` Native:** Opening `cog-audit.html` directly from disk via `file://` in Chromium, Firefox, Edge, or Safari MUST work with zero local HTTP server, zero external `<script>`/`<link>` tags, zero web fonts (system UI + monospace stacks only), and zero network requests.
 2. **Modular Authored Source (`<= 500L` per file):** Front-end assets live cleanly separated under `ui/` and are inlined by `src/bundler.ts`:
-   - `ui/template.html` (`<= 500` lines) — Semantic layout shell & embedded `<script id="cog-audit-data" type="application/json">` mount.
-   - `ui/styles.css` (`<= 500` lines) — Design tokens (Dark default + Light theme), split-pane layout, responsive components.
+   - `ui/template.html` (`<= 500` lines) — Semantic layout shell, `<meta name="generator" content="cog-audit vX.Y.Z">`, and embedded `<script id="cog-audit-data" type="application/json">` mount.
+   - `ui/styles.css` (`<= 320` lines, split in `v0.1.3`) — Design tokens (Dark default + Light theme), reset, topbar, lens toolbar, graph canvas, banners, badges, and responsive rules.
+   - `ui/styles_panels.css` (`<= 320` lines, added in `v0.1.3`) — Right-panel tabs, executive summary, KPIs, finding cards, copy buttons, inspector, inventory, diff tab, modals, and tooltips.
    - `ui/tooltip.js` (`<= 200` lines) — Viewport-clamped floating hover tooltips and inline node/group/edge legend explanations.
    - `ui/layouts.js` (`<= 500` lines, added in `v0.1.1`) — Dedicated deterministic graph layout engines (Lens 2 non-overlapping partitioned compound grid, Lens 4 concentric/radial-by-depth from anchors, and helper geometry).
    - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layout dispatch, Blast Radius, PNG export.
-   - `ui/panels.js` (`<= 500` lines) — Findings report (with per-card `Copy`), Node Inspector, Budgets & Inventory, bidirectional sync, `localStorage` triage.
-   - `ui/diff_engine.js` (`<= 240` lines, added in `v0.1.2`) — Client-side HTML payload extraction (`DOMParser`), deterministic snapshot diff, and 1-to-N `likely_ongoing` pairing heuristic (100% parity with `src/diff.ts` + `src/diff_matching.ts`).
-   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer, client-side `Compare HTML...` (`FileReader`), full-report & single-finding Markdown and JSON exporters.
+   - `ui/inspector.js` (`<= 240` lines, extracted from `ui/panels.js` in `v0.1.3`) — Node Inspector and Budgets & Inventory tab renderers.
+   - `ui/panels.js` (`<= 360` lines) — Header identity/KPI rendering, Findings report (with per-card `Copy`), bidirectional sync, `localStorage` triage, and app bootstrap.
+   - `ui/diff_engine.js` (`<= 240` lines, added in `v0.1.2`) — Client-side HTML payload extraction (`DOMParser`), deterministic snapshot diff (including `baseline_meta.cog_audit_version`), and 1-to-N `likely_ongoing` pairing heuristic (100% parity with `src/diff.ts` + `src/diff_matching.ts`).
+   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer (with auditor version mismatch notice), client-side `Compare HTML...` (`FileReader`), full-report & single-finding Markdown and JSON exporters.
    - `ui/vendor/cytoscape.min.js` — Vendored Cytoscape.js library (sole exception to the 500-line rule).
 3. **`en-US` UI Chrome:** Every header, tab label, lens name, button, tooltip, badge, empty state, and column heading MUST be strictly `en-US`. Finding prose renders as provided in `payload.findings[]` (honoring `report_lang`), and quotes render verbatim.
 4. **Safe Embedded Payload:** JSON inside `<script id="cog-audit-data" type="application/json">` MUST escape `<` as `\u003c` and MUST NOT leak host-absolute paths.
@@ -66,7 +68,7 @@ This specification defines the complete user experience, visual grammar, interac
 ## 3. Executive Header & Grounding Trust Strip
 
 ### Row 1 — Identity & Actions
-- **Left:** `cog-audit` wordmark, `meta.profile_name`, **prominent Git ref / tag badge (`v0.1.2`)** (`#meta-branch-commit` at `13px`, semibold, high-contrast pill showing `branch@commit_ref` or `@commit_ref` when detached, plus a dedicated accent `#meta-git-tag` pill when `meta.git_tag` is non-null; full branch, SHA, tag, and `meta.commit_subject` in `title` hover tooltip), formatted `generated_at`, and `report_lang` pill.
+- **Left:** `cog-audit` wordmark, discrete muted engine version chip (`#meta-engine-version`, e.g., `v0.1.3`, `11px` monospace without loud accent styling so it never visually competes with the audited repository's Git badge; paired with `<meta name="generator" content="cog-audit vX.Y.Z">` in HTML `<head>`), case-preserving repository title (`#meta-profile`, resolved by precedence `meta.display_name || meta.repo_name || meta.profile_name`, with `title` tooltip `Profile slug: <profile_name>` when it differs from the displayed title; HTML `<title>` uses `cog-audit — <DisplayRepoName>`), **prominent Git ref / tag badge (`v1.2.0`)** (`#meta-branch-commit` at `13px`, semibold, high-contrast pill showing `branch@commit_ref` or `@commit_ref` when detached, plus a dedicated accent `#meta-git-tag` pill when `meta.git_tag` is non-null; full branch, SHA, tag, and `meta.commit_subject` in `title` hover tooltip), formatted `generated_at`, and `report_lang` pill. Legacy `v0.1.0`–`v0.1.2` HTML snapshots lacking `repo_name`, `display_name`, or `cog_audit_version` fall back cleanly.
 - **Right (Quick Actions):**
   1. **`Compare HTML...`** — Triggers hidden `<input type="file" accept=".html,text/html">` to load any previous `cog-audit.html` offline via `FileReader` and immediately compute/render the `Diff` tab without re-running the CLI.
   2. **`Copy Report (MD)`** — Copies clean Markdown executive report (respecting `localStorage` triage).
@@ -131,7 +133,7 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 
 ---
 
-## 5. Right Panel — 4 Synchronized Tabs (`ui/panels.js` & `ui/diff_export.js`)
+## 5. Right Panel — 4 Synchronized Tabs (`ui/panels.js`, `ui/inspector.js` & `ui/diff_export.js`)
 
 ### Tab 1: `Findings` (Interactive Audit Report)
 - **Quick-Focus Pills & Onboarding Hint (`v0.1.1`):** Compact one-click focus pills (`All` / `Cognitive High+` / `Deterministic`) alongside a subtle onboarding hint explaining bidirectional graph-to-finding sync.
@@ -141,7 +143,7 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
   1. **Header Row:** Severity pill, Category tag, Origin badge (`Deterministic` vs `Cognitive`), Finding ID (`F-001` / `D-001`), optional Diff badge (`NEW` / `PERSISTENT`), Grounding status pill (`Verified` / `Auto-shifted` / `[UNVERIFIED_EVIDENCE]`), and a compact **`Copy` action button (`v0.1.2`)** (`stopPropagation()` so it does not trigger graph zoom) that copies clean Markdown for that single finding with brief `Copied!` confirmation and modal fallback when clipboard access is blocked under `file://`.
   2. **Title & Summary:** Clear prose in `report_lang`.
   3. **Node Chips:** Clickable chips for each `node_id` in `finding.node_ids`. Clicking a chip pans/zooms the graph to that node (auto-switching lens if hidden) and opens `Node Inspector`.
-  4. **Read-Only Guardrail Banner:** If `finding.read_only_warning === true`, display a prominent amber callout: *"Involves read-only synced spec(s) — apply fixes upstream or in referencing instruction files, not directly inside read-only files."*
+  4. **Read-Only Guardrail Banner (`v0.1.3`):** If `finding.read_only_warning === true`, display an epistemically neutral amber callout: *"Involves read-only synced spec(s) — verify upstream source of truth before editing referencing instruction files or regenerating specs."*
   5. **Collapsible Evidence List (expanded by default for `critical`/`high`):** For each evidence entry:
      - Monospace citation header: `path:Lstart-Lend` (plus `(originally Lx-Ly)` if `auto_shifted`, or `[UNVERIFIED_EVIDENCE]` badge if `unverified`).
      - Verbatim `quote` inside a styled `<pre><code>` block.
@@ -172,7 +174,7 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 ### Tab 4: `Diff`
 - **Empty State (when no baseline is loaded):** Concise explanation + prominent **`Load Previous cog-audit.html...`** button invoking the same offline `FileReader` comparator as the header action.
 - **Populated State (from CLI `--compare` OR client-side `Compare HTML...`):**
-  - **Comparison Header (`v0.1.2`):** Human-friendly Git labels showing `git_tag (commit_ref)` when tagged (or `branch@commit_ref`) for **Baseline → Current** plus truncated `commit_subject` (`<= 72` chars, full subject in `title` tooltip), degrading cleanly for legacy `v0.1.0`/`v0.1.1` snapshots where `git_tag`/`commit_subject` are absent/`null`, alongside `Clear Comparison` (for client-side loads).
+  - **Comparison Header (`v0.1.2` / `v0.1.3`):** Human-friendly Git labels showing `git_tag (commit_ref)` when tagged (or `branch@commit_ref`) for **Baseline → Current** plus truncated `commit_subject` (`<= 72` chars, full subject in `title` tooltip), degrading cleanly for legacy `v0.1.0`–`v0.1.2` snapshots where `git_tag`, `commit_subject`, or `cog_audit_version` are absent/`null`, alongside `Clear Comparison` (for client-side loads). Whenever `baseline_meta.cog_audit_version` differs from `meta.cog_audit_version`, display a subtle notice line (`Auditor version: v0.1.2 → v0.1.3`, or `legacy → v0.1.3` when baseline omitted it) reminding readers that deltas may reflect auditor upgrades or bugfixes.
   - **Clickable Summary Filter Pills (`v0.1.2`):** 4 pills — `Resolved (N)` (green) | `Likely Ongoing (N)` (amber/purple) | `New (N)` (red) | `Persistent (N)` (slate). Clicking filters or expands/scrolls cleanly to the corresponding section.
   - **Finding Delta Lists:**
     - `Resolved Findings` (rendered cleanly from baseline metadata so engineers confirm what disappeared);
@@ -190,17 +192,18 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 - Reads the selected `.html` file via `FileReader.readAsText()`.
 - Extracts `<script id="cog-audit-data" type="application/json">...</script>` via DOMParser (never `eval()` or `innerHTML` script execution).
 - Validates `schema_version === 1`.
-- Computes `resolved`, `likely_ongoing`, `new`, `persistent`, `baseline_meta` (including `commit_subject` and `git_tag`), `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` and 1-to-N `likely_ongoing` matching rules** (Jaccard `>= 0.5`, strict-subset split rule, stopwords) implemented in `src/diff.ts` + `src/diff_matching.ts`, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
+- Computes `resolved`, `likely_ongoing`, `new`, `persistent`, `baseline_meta` (including `cog_audit_version`, `commit_subject`, and `git_tag`), `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` and 1-to-N `likely_ongoing` matching rules** (Jaccard `>= 0.5`, strict-subset split rule, stopwords) implemented in `src/diff.ts` + `src/diff_matching.ts`, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
 
 ### 6.2 `Copy Report (MD)` Format
 Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or RFCs:
-- Header: `# Cognitive Audit Report — <profile_name> (<commit_ref>)`
+- Header: `# Cognitive Architecture Audit — <DisplayRepoName> (<commit_ref>)` (where `<DisplayRepoName>` follows `meta.display_name || meta.repo_name || meta.profile_name`)
+- Metadata header includes `- **Auditor:** cog-audit vX.Y.Z` (when `meta.cog_audit_version` is present).
 - Executive summary table: Severity counts, Origin split, Grounding Trust status, and Diff summary (if active).
 - Triage filter behavior:
   - Findings triaged as **`False Positive`** in `localStorage` are **omitted** from the main findings list (with a 1-line footer count: `*N findings suppressed as False Positive during local triage.*`).
   - Findings triaged as **`Accepted Risk`** or **`Fixed`** include an inline `[Accepted Risk]` / `[Fixed]` tag beside their title.
 - Grouped findings (`Critical` → `High` → `Medium` → `Low`) with affected paths, `path:Lstart-Lend` citations, blockquote verbatim quotes, and recommendations.
-- **Per-Card Single-Finding Markdown (`v0.1.2`):** Each finding card header `Copy` button copies clean Markdown for that single finding (ID, severity, category, origin, title, triage status if not `Open`, affected nodes, read-only warning if set, summary, verbatim evidence block with paths/lines, and recommendation), reusing the same clipboard + modal `<textarea>` fallback under `file://`.
+- **Per-Card Single-Finding Markdown (`v0.1.2` / `v0.1.3`):** Each finding card header `Copy` button copies clean Markdown for that single finding (ID, severity, category, origin, title, triage status if not `Open`, affected nodes, neutral read-only warning if set, summary, verbatim evidence block with paths/lines, and recommendation), reusing the same clipboard + modal `<textarea>` fallback under `file://`. Per-card `Copy` **MUST remain clean** and omit the `cog-audit` engine version.
 - **Clipboard Fallback:** Uses `navigator.clipboard.writeText()`. If unavailable under restricted `file://` origins, opens a lightweight built-in modal with a pre-selected `<textarea>` (`Ctrl+C` ready) and a `Download .md` fallback button.
 
 ### 6.3 `Download JSON` & `Export PNG`
@@ -212,7 +215,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 ## 7. Bundler Assembly & Acceptance Criteria (`src/bundler.ts`)
 
 ### Assembly Rules
-- `src/bundler.ts` reads `ui/template.html` and replaces exact deterministic placeholders (`/*__COG_AUDIT_CSS__*/`, `/*__COG_AUDIT_CYTOSCAPE__*/`, `/*__COG_AUDIT_JS__*/`, `__COG_AUDIT_JSON__`)—never concatenating arbitrary untrusted HTML.
+- `src/bundler.ts` reads `ui/template.html` and replaces exact deterministic placeholders (`__COG_AUDIT_TITLE__`, `__COG_AUDIT_GENERATOR__`, `/*__COG_AUDIT_CSS__*/`, `/*__COG_AUDIT_CYTOSCAPE__*/`, `/*__COG_AUDIT_JS__*/`, `__COG_AUDIT_JSON__`)—never concatenating arbitrary untrusted HTML. Both `ui/styles.css` + `ui/styles_panels.css` are concatenated into `/*__COG_AUDIT_CSS__*/`, and `ui/inspector.js` is bundled alongside `ui/panels.js` in `/*__COG_AUDIT_JS__*/`.
 - Escape every `<` inside serialized JSON as `\u003c` and `-->` as `--\u003e` inside script blocks.
 - Post-bundle self-check in `bundler.ts` asserts:
   1. No unreplaced `/*__COG_AUDIT_*__*/` placeholders remain.
@@ -221,7 +224,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 
 ### Acceptance Criteria (Spec 003)
 Before Spec 003 moves from `Approved` to `Implemented`:
-1. Every authored file in `ui/` (`template.html`, `styles.css`, `tooltip.js`, `layouts.js`, `graph.js`, `panels.js`, `diff_engine.js`, `diff_export.js`) is **`<= 500` lines**.
+1. Every authored file in `ui/` (`template.html`, `styles.css`, `styles_panels.css`, `tooltip.js`, `layouts.js`, `graph.js`, `inspector.js`, `panels.js`, `diff_engine.js`, `diff_export.js`) is **`<= 500` lines**.
 2. Bundled `cog-audit.html` opens cleanly via `file://` with **zero console errors** and **zero network requests** in browser DevTools.
 3. All 4 lenses render cleanly on a 30–50 node graph (including compound clusters in Lens 2 and Budget Heatmap in Lens 3) without hub-node overlap in default Lens 1 (`Risk`).
 4. Bidirectional sync works in both directions (Finding ↔ Graph, Node Inspector ↔ Graph, Inventory Row ↔ Graph).

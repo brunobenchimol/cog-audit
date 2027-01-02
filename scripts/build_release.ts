@@ -81,6 +81,7 @@ const UI_ASSET_PATHS: readonly string[] = [
   "ui/diff_export.js",
   "ui/tooltip.js",
   "ui/layouts.js",
+  "ui/flows.js",
   "ui/graph.js",
 ];
 

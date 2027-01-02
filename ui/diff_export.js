@@ -78,6 +78,13 @@
           : ": <code class=\"mono\">legacy &rarr; " + esc(currVer) + "</code>") +
         " &mdash; finding deltas may reflect auditor upgrades or bugfixes.</div>"
       : "";
+    const baseScope = (baseMeta && baseMeta.audit_scope) || "defects_only";
+    const currScope = (currMeta && currMeta.audit_scope) || "defects_only";
+    const scopeNoticeHtml = baseScope !== currScope
+      ? "<div class=\"diff-scope-warning\" data-diff-scope-warning=\"1\">Audit scope changed: <code class=\"mono\">" +
+        esc(baseScope) + " -&gt; " + esc(currScope) +
+        "</code> &mdash; Resolved/New defect counts are not directly comparable.</div>"
+      : "";
     const clearBtn = C.state.clientDiffLoaded
       ? "<button id=\"btn-diff-clear\" class=\"btn btn-compact\" type=\"button\">Clear Comparison</button>"
       : "";
@@ -86,7 +93,7 @@
       "<div class=\"diff-endpoints\">" +
         "<div><strong>Baseline:</strong> " + formatDiffEndpoint(baseMeta, esc, ui.fmtTimestamp) + "</div>" +
         "<div><strong>Current:</strong> " + formatDiffEndpoint(currMeta, esc, ui.fmtTimestamp) + "</div>" +
-        versionNoticeHtml +
+        versionNoticeHtml + scopeNoticeHtml +
       "</div>" + clearBtn + "</div>";
 
     const mkStat = (key, count, label, cls) =>
@@ -261,16 +268,23 @@
       ? C.ui.formatEngineVersion(meta.cog_audit_version)
       : (typeof meta.cog_audit_version === "string" && meta.cog_audit_version.trim() ? "v" + meta.cog_audit_version.trim().replace(/^[vV]+/, "") : "");
 
+    const auditScope = meta.audit_scope || "defects_only";
+    const fg = meta.flows_grounding;
+    const flowEvLine = fg
+      ? ["- **Flow Evidence:** verified: " + fg.verified + ", auto-shifted: " + fg.auto_shifted + ", unverified: " + fg.unverified]
+      : [];
     const lines = [
       "# Cognitive Architecture Audit \u2014 " + displayRepo + " (" + C.diffEngine.formatGitLabel(meta) + ")",
       "",
       ...(engVer ? ["- **Auditor:** cog-audit " + engVer] : []),
+      "- **Audit Scope:** " + auditScope,
       "- **Generated:** " + meta.generated_at,
       "- **Branch:** " + (meta.branch || "n/a"),
       ...(meta.git_tag ? ["- **Git Tag:** `" + meta.git_tag + "`"] : []),
       ...(meta.commit_subject ? ["- **Commit:** " + meta.commit_subject] : []),
       "- **Report Language:** " + (meta.report_lang || "en-US"),
       "- **Grounding Trust:** " + trustText + " (verified: " + gs.verified + ", auto-shifted: " + gs.auto_shifted + ", unverified: " + gs.unverified + ")",
+      ...flowEvLine,
       "",
       "| Critical | High | Medium | Low | Deterministic | Cognitive |",
       "| ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -302,6 +316,8 @@
     if (suppressed > 0) {
       lines.push("---", "", "*" + suppressed + " finding" + (suppressed === 1 ? "" : "s") + " suppressed as False Positive during local triage.*");
     }
+    const flowsMd = C.flows && C.flows.formatFlowsMarkdown ? C.flows.formatFlowsMarkdown(payload) : "";
+    if (flowsMd) lines.push("", flowsMd);
     return lines.join("\n");
   }
 

@@ -110,6 +110,8 @@
     bc.textContent = refText || "snapshot"; bc.hidden = !refText; bc.title = tipText;
     document.getElementById("meta-timestamp").textContent = fmtTimestamp(meta.generated_at);
     document.getElementById("meta-lang").textContent = meta.report_lang || "en-US";
+    const scopeBanner = document.getElementById("scope-banner");
+    if (scopeBanner) scopeBanner.hidden = (meta.audit_scope || "defects_only") !== "flows_only";
 
     const counts = meta.counts || {};
     ["critical", "high", "medium", "low", "deterministic", "cognitive"].forEach((k) => {
@@ -276,8 +278,10 @@
   function renderBudgets() { if (C.inspector && C.inspector.renderBudgets) C.inspector.renderBudgets(); }
   function selectAndInspectNode(nodeId) {
     if (!nodeId || !C.state.nodesById.has(nodeId)) return;
-    C.state.selectedNodeId = nodeId; switchTab("inspector");
+    if (C.flows && C.flows.clearSelection) C.flows.clearSelection();
+    C.state.selectedNodeId = nodeId;
     if (C.graph) C.graph.focusNodes([nodeId]);
+    switchTab("inspector");
   }
   function highlightFindingById(findingId) {
     const f = C.state.payload.findings.find((x) => x.id === findingId);

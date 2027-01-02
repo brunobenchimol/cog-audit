@@ -150,6 +150,7 @@
         commit_subject: prevPayload.meta.commit_subject ?? null,
         git_tag: prevPayload.meta.git_tag ?? null,
         generated_at: prevPayload.meta.generated_at,
+        audit_scope: prevPayload.meta.audit_scope || null,
       },
       resolved: partitioned.resolved,
       new: partitioned.new,

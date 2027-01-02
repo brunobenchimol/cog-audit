@@ -203,3 +203,21 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
 }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; }
+
+.scope-banner {
+  padding: 5px 12px; font-size: 11.5px; font-weight: 600;
+  color: var(--warn-text); background: var(--med-bg);
+  border-bottom: 1px solid var(--warn-border); text-align: center;
+}
+.flow-trust-pill {
+  display: inline-flex; align-items: center; padding: 2px 9px;
+  border-radius: 999px; font-size: 11px; font-weight: 600;
+  border: 1px solid transparent; white-space: nowrap;
+}
+#btn-flow-debug:disabled { opacity: 0.45; cursor: not-allowed; }
+#flow-selector { max-width: 280px; }
+.diff-scope-warning {
+  margin-top: 6px; padding: 6px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+  color: var(--warn-text); background: var(--med-bg);
+  border: 1px solid var(--warn-border); border-left-width: 4px;
+}

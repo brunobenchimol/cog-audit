@@ -10,6 +10,10 @@
     const fmtNum = ui.fmtNum;
     const fmtBytes = ui.fmtBytes;
     const root = document.getElementById("tab-inspector");
+    if (C.state.activeLens === "flows" && C.flows && C.flows.hasSelection && C.flows.hasSelection()) {
+      C.flows.renderStepInspector(root);
+      return;
+    }
     const node = C.state.nodesById.get(C.state.selectedNodeId);
     if (!node) {
       root.innerHTML = "<div class=\"empty-panel\">Click any node on the graph canvas or in <strong>Budgets &amp; Inventory</strong> to inspect its telemetry, connections, and findings.</div>";

@@ -346,17 +346,9 @@ describe("embedded assets dual-mode bundling", () => {
 
     const uiDir = path.join(REPO_ROOT, "ui");
     const uiFiles = [
-      "template.html",
-      "styles.css",
-      "styles_panels.css",
-      "vendor/cytoscape.min.js",
-      "panels.js",
-      "inspector.js",
-      "diff_engine.js",
-      "diff_export.js",
-      "tooltip.js",
-      "layouts.js",
-      "graph.js",
+      "template.html", "styles.css", "styles_panels.css", "vendor/cytoscape.min.js",
+      "panels.js", "inspector.js", "diff_engine.js", "diff_export.js",
+      "tooltip.js", "layouts.js", "flows.js", "graph.js",
     ];
     const assetMap: Record<string, string> = { VERSION: "9.9.9\n" };
     for (const rel of uiFiles) {

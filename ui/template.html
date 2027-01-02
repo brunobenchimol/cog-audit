@@ -63,6 +63,7 @@
             <button class="lens-btn" data-lens="isolation" type="button" role="tab" aria-selected="false" title="Shortcut: 2">Isolation &amp; Context</button>
             <button class="lens-btn" data-lens="budget" type="button" role="tab" aria-selected="false" title="Shortcut: 3">Budget Heatmap</button>
             <button class="lens-btn" data-lens="topology" type="button" role="tab" aria-selected="false" title="Shortcut: 4">Full Topology</button>
+            <button class="lens-btn" data-lens="flows" type="button" role="tab" aria-selected="false" title="Shortcut: 5">5 · Execution Flows</button>
           </div>
 
           <div class="canvas-controls">
@@ -99,8 +100,31 @@
           <div id="edge-type-chips" class="chip-group" aria-label="Edge type visibility"></div>
         </div>
 
+        <div id="scope-banner" class="scope-banner" hidden role="status">
+          Flows-Only Run &middot; Cognitive defect audit skipped
+        </div>
+
+        <div id="flows-controls" class="sub-toolbar" hidden>
+          <div class="chip-group" aria-label="Execution flow selector">
+            <span class="sub-label">Flow:</span>
+            <select id="flow-selector" class="select-compact" aria-label="Select execution flow"></select>
+          </div>
+          <div class="chip-group" role="group" aria-label="Flow view mode">
+            <button id="btn-flow-understand" class="chip-btn active" type="button" data-flow-mode="understand" aria-pressed="true">Understand</button>
+            <button id="btn-flow-debug" class="chip-btn" type="button" data-flow-mode="debug" aria-pressed="false">Debug Overlay (0)</button>
+          </div>
+          <span id="flow-trust-pill" class="flow-trust-pill" hidden></span>
+        </div>
+
         <div class="canvas-stage">
           <div id="cy" class="cy-container"></div>
+          <div id="cy-flows" class="cy-container" hidden></div>
+          <div id="flows-empty-state" class="empty-overlay" hidden>
+            <div class="empty-card">
+              <div id="flows-empty-title" class="empty-title">Execution flow mapping skipped for this run</div>
+              <p id="flows-empty-subtitle" class="empty-subtitle">Re-run with --flows &lt;flows.json&gt; to populate Lens 5.</p>
+            </div>
+          </div>
           <div id="budget-fallback-banner" class="canvas-banner" hidden role="status">
             No budget rules configured in profile &mdash; sizing &amp; shading reflect raw <code>bytes_crlf</code>
           </div>

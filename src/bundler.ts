@@ -362,8 +362,9 @@ export function bundleAuditHtml(options: BundleOptions): BundleResult {
   const diffExportJs = readUiAsset(uiDir, "diff_export.js");
   const tooltipJs = readUiAsset(uiDir, "tooltip.js");
   const layoutsJs = readUiAsset(uiDir, "layouts.js");
+  const flowsJs = readUiAsset(uiDir, "flows.js");
   const graphJs = readUiAsset(uiDir, "graph.js");
-  const appJs = [panelsJs, inspectorJs, diffEngineJs, diffExportJs, tooltipJs, layoutsJs, graphJs].join("\n");
+  const appJs = [panelsJs, inspectorJs, diffEngineJs, diffExportJs, tooltipJs, layoutsJs, flowsJs, graphJs].join("\n");
   const safeJson = serializePayloadForScript(payload);
   const displayName = resolveDisplayRepoName(payload.meta);
   const engineVer = formatEngineVersion(payload.meta.cog_audit_version);

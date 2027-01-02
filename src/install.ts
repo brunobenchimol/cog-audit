@@ -219,10 +219,10 @@ export function installExecutableAtomically(
 }
 
 /**
- * Installs `SKILL.md`, `references/cognitive-rules.md`, `VERSION`, optional
- * inner `.gitignore`, and (when executed from a compiled binary)
- * `bin/cog-audit(.exe)` into target skill directory(ies) without touching any
- * target-repo ignore files.
+ * Installs `SKILL.md`, `references/cognitive-rules.md`,
+ * `references/flow-extraction.md`, `VERSION`, optional inner `.gitignore`, and
+ * (when executed from a compiled binary) `bin/cog-audit(.exe)` into target
+ * skill directory(ies) without touching any target-repo ignore files.
  */
 export function installSkill(options: InstallOptions = {}): InstallResult {
   const scope: InstallScope = options.scope ?? "repo";

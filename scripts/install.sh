@@ -212,7 +212,7 @@ if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
   done
 fi
 
-# Verify Progressive Disclosure reference rules were installed for v0.1.4+ releases.
+# Verify Progressive Disclosure reference files were installed for v0.1.4+ / v0.2.0+ releases.
 for d in "${TARGET_DIRS[@]}"; do
   if [[ -f "${d}/VERSION" ]]; then
     raw_ver="$(tr -d '[:space:]' < "${d}/VERSION")"
@@ -225,6 +225,12 @@ for d in "${TARGET_DIRS[@]}"; do
       if (( maj > 0 || (maj == 0 && (min > 1 || (min == 1 && pat >= 4))) )); then
         if [[ ! -f "${d}/references/cognitive-rules.md" ]]; then
           echo "Error: Expected '${d}/references/cognitive-rules.md' to be installed for cog-audit v${clean_ver}." >&2
+          exit 1
+        fi
+      fi
+      if (( maj > 0 || (maj == 0 && min >= 2) )); then
+        if [[ ! -f "${d}/references/flow-extraction.md" ]]; then
+          echo "Error: Expected '${d}/references/flow-extraction.md' to be installed for cog-audit v${clean_ver}." >&2
           exit 1
         fi
       fi

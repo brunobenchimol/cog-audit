@@ -97,6 +97,8 @@ describe("install inner .gitignore isolation", () => {
     expect(fs.existsSync(path.join(agDir, "SKILL.md"))).toBe(true);
     expect(fs.existsSync(path.join(agDir, "references", "cognitive-rules.md"))).toBe(true);
     expect(fs.existsSync(path.join(ccDir, "references", "cognitive-rules.md"))).toBe(true);
+    expect(fs.existsSync(path.join(agDir, "references", "flow-extraction.md"))).toBe(true);
+    expect(fs.existsSync(path.join(ccDir, "references", "flow-extraction.md"))).toBe(true);
     expect(fs.readFileSync(path.join(agDir, "VERSION"), "utf8").trim()).toBe(COG_AUDIT_VERSION);
     expect(fs.existsSync(path.join(agDir, "bin"))).toBe(false);
 
@@ -122,6 +124,7 @@ describe("install inner .gitignore isolation", () => {
     expect(statusLines).toContain("?? .agents/skills/cog-audit/.gitignore");
     expect(statusLines).toContain("?? .agents/skills/cog-audit/SKILL.md");
     expect(statusLines).toContain("?? .agents/skills/cog-audit/references/cognitive-rules.md");
+    expect(statusLines).toContain("?? .agents/skills/cog-audit/references/flow-extraction.md");
     expect(statusLines).toContain("?? .agents/skills/cog-audit/VERSION");
     expect(statusLines.some((l) => l.includes("/bin/"))).toBe(false);
     expect(fs.readFileSync(path.join(repo, ".gitignore"), "utf8")).toBe(rootIgnoreBefore);
@@ -199,30 +202,35 @@ describe("install inner .gitignore isolation", () => {
     expect(fs.readFileSync(refPath, "utf8")).toContain("BUG-01");
   });
 
-  test("embedded memory-only install writes and upgrades references/cognitive-rules.md", () => {
+  test("embedded memory-only install writes and upgrades reference assets while preserving .gitignore", () => {
     const repo = makeTempDir("cog-audit-emb-inst-");
     expect(SKILL_TEXT_ASSETS).toContain("references/cognitive-rules.md");
+    expect(SKILL_TEXT_ASSETS).toContain("references/flow-extraction.md");
     setEmbeddedAssets(
       {
-        VERSION: "0.1.4\n",
+        VERSION: "0.2.0\n",
         "SKILL.md": "# Embedded Skill\n",
         "references/cognitive-rules.md": "# Embedded Cognitive Rules Sentinel\n",
+        "references/flow-extraction.md": "# Embedded Flow Extraction Sentinel\n",
       },
       { compiled: false },
     );
     installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
     const skillDir = path.join(repo, ".agents", "skills", "cog-audit");
     const refPath = path.join(skillDir, "references", "cognitive-rules.md");
+    const flowRefPath = path.join(skillDir, "references", "flow-extraction.md");
     const giPath = path.join(skillDir, ".gitignore");
     expect(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8")).toBe("# Embedded Skill\n");
     expect(fs.readFileSync(refPath, "utf8")).toBe("# Embedded Cognitive Rules Sentinel\n");
+    expect(fs.readFileSync(flowRefPath, "utf8")).toBe("# Embedded Flow Extraction Sentinel\n");
 
     fs.writeFileSync(giPath, "custom-keep\n", "utf8");
     setEmbeddedAssets(
       {
-        VERSION: "0.1.4\n",
+        VERSION: "0.2.0\n",
         "SKILL.md": "# Embedded Skill v2\n",
         "references/cognitive-rules.md": "# Embedded Cognitive Rules v2\n",
+        "references/flow-extraction.md": "# Embedded Flow Extraction v2\n",
       },
       { compiled: false },
     );
@@ -230,6 +238,7 @@ describe("install inner .gitignore isolation", () => {
     expect(upgraded.installed_dirs[0]?.gitignore_status).toBe("preserved");
     expect(fs.readFileSync(giPath, "utf8")).toBe("custom-keep\n");
     expect(fs.readFileSync(refPath, "utf8")).toBe("# Embedded Cognitive Rules v2\n");
+    expect(fs.readFileSync(flowRefPath, "utf8")).toBe("# Embedded Flow Extraction v2\n");
   });
 
   test("installExecutableAtomically hardlinks second destination on same filesystem", () => {
@@ -422,7 +431,7 @@ describe("Win32 path parity, zip archive, llms.txt & governance invariants", () 
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const skillText = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8");
-    expect(pkg.version).toBe("0.1.4");
+    expect(pkg.version).toBe("0.2.0");
     expect(COG_AUDIT_VERSION).toBe(pkg.version);
     expect(skillText).toMatch(new RegExp(`version:\\s*"${pkg.version.replace(/\./g, "\\.")}"`));
 

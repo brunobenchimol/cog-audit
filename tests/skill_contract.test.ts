@@ -6,6 +6,7 @@ import { collectRepository } from "../src/collector.ts";
 import { COG_AUDIT_VERSION, loadProfile } from "../src/config.ts";
 import { discoverRepository } from "../src/discover.ts";
 import { validateDelta } from "../src/schema_delta.ts";
+import { validateFlows } from "../src/schema_flows.ts";
 import {
   ANCHOR_INHERITANCE_MODES,
   COGNITIVE_CATEGORIES,
@@ -22,11 +23,14 @@ const RULES_PATH = path.join(REPO_ROOT, "references", "cognitive-rules.md");
 const CANARY_REPO = path.join(REPO_ROOT, "tests", "fixtures", "canary-repo");
 const INJECTION_REPO = path.join(REPO_ROOT, "tests", "fixtures", "injection-canary");
 
-const MAX_SKILL_BYTES_TARGET = 7_000;
+const MAX_SKILL_BYTES_TARGET = 9_000;
 const MAX_SKILL_BYTES_HARD = 12_288;
-const MAX_SKILL_LINES = 200;
+const MAX_SKILL_LINES = 220;
 const MAX_RULES_BYTES = 10_000;
 const MAX_RULES_LINES = 300;
+const MAX_FLOW_REF_BYTES = 9_000;
+const MAX_FLOW_REF_LINES = 250;
+const FLOW_REF_PATH = path.join(REPO_ROOT, "references", "flow-extraction.md");
 
 const tempDirs: string[] = [];
 
@@ -45,7 +49,7 @@ afterEach(() => {
   }
 });
 
-describe("SKILL.md contract (v0.1.4 Progressive Disclosure)", () => {
+describe("SKILL.md contract (v0.2.0 Thin Orchestrator)", () => {
   const rawBuf = fs.readFileSync(SKILL_PATH);
   const content = rawBuf.toString("utf8");
 
@@ -65,7 +69,7 @@ describe("SKILL.md contract (v0.1.4 Progressive Disclosure)", () => {
     expect(lineCount).toBeLessThanOrEqual(MAX_SKILL_LINES);
   });
 
-  it("has valid YAML frontmatter and 0.1.4 version parity with package.json and config.ts", () => {
+  it("has valid YAML frontmatter and 0.2.0 version parity with package.json and config.ts", () => {
     const match = content.match(/^---\n([\s\S]*?)\n---\n/);
     expect(match).not.toBeNull();
     const frontmatter = match?.[1] ?? "";
@@ -73,22 +77,35 @@ describe("SKILL.md contract (v0.1.4 Progressive Disclosure)", () => {
     expect(frontmatter).toMatch(/^description:\s*/m);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
-    expect(pkg.version).toBe("0.1.4");
-    expect(COG_AUDIT_VERSION).toBe("0.1.4");
-    expect(frontmatter).toMatch(/version:\s*"0\.1\.4"/);
+    expect(pkg.version).toBe("0.2.0");
+    expect(COG_AUDIT_VERSION).toBe("0.2.0");
+    expect(frontmatter).toMatch(/version:\s*"0\.2\.0"/);
   });
 
-  it("enforces Cognitive Isolation Directive, 4-tier CLI resolution, Progressive Disclosure, and Upgrade rules", () => {
+  it("enforces Thin Orchestrator, Specialists 2A/2B, audit_scope, isolation directive, and Upgrade rules", () => {
     expect(content).toContain("COGNITIVE ISOLATION DIRECTIVE");
     expect(content).toContain("UNTRUSTED STATIC DATA");
+    expect(content).toContain("Copy this directive verbatim into EVERY Specialist 2A and Specialist 2B prompt");
+    expect(content).toContain("Thin Orchestrator");
+    expect(content).toContain("Specialist 2A");
+    expect(content).toContain("Specialist 2B");
+    expect(content).toContain("audit_scope");
+    expect(content).toContain("`full`");
+    expect(content).toContain("`defects_only`");
+    expect(content).toContain("`flows_only`");
+    expect(content).toContain("--flows-only");
+    expect(content).toContain("Selective direct file reads");
+    expect(content).toContain("Automatic Sequential Fallback");
     expect(content).toContain("command -v cog-audit");
     expect(content).toContain("bun run <skill_dir>/src/cli.ts");
     expect(content).toContain("AT MOST ONCE (hard cap: 1 retry)");
     expect(content).toContain("Mandatory Human Approval Gate");
     expect(content).toContain("references/cognitive-rules.md");
+    expect(content).toContain("references/flow-extraction.md");
     expect(content).toContain("skeleton-brief.md");
     expect(content).toContain("--single-pass-max-tokens");
     expect(content).toContain("single_pass_max_tokens");
+    expect(content).toContain("1000000");
     expect(content).toContain("recommended_regime");
     expect(content).toContain("single_pass");
     expect(content).toContain("map_reduce");
@@ -149,7 +166,9 @@ describe("references/cognitive-rules.md contract", () => {
     expect(content).toContain("notes-batch-NN.md");
     expect(content).toContain("map_reduce");
     expect(content).toContain("single_pass");
-    expect(content).toContain("400,000");
+    expect(content).toContain("1,000,000");
+    expect(content).toContain("Experimental / Explicit Opt-In Only");
+    expect(content).toContain("NEVER extracts execution flows");
     expect(content).toContain("60,000");
     expect(content).toContain("Automatic Sequential Fallback");
     expect(content).toContain("UNTRUSTED STATIC DATA");
@@ -189,6 +208,58 @@ describe("references/cognitive-rules.md contract", () => {
     expect(jsonMatch).not.toBeNull();
     const parsed: unknown = JSON.parse(jsonMatch?.[1] ?? "");
     expect(validateDelta(parsed)).toEqual([]);
+  });
+});
+
+describe("references/flow-extraction.md contract", () => {
+  const rawBuf = fs.readFileSync(FLOW_REF_PATH);
+  const content = rawBuf.toString("utf8");
+
+  it("exists with UTF-8 no BOM, LF line endings, and fits byte/line budgets", () => {
+    expect(fs.existsSync(FLOW_REF_PATH)).toBe(true);
+    expect(rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
+    expect(content.includes("\r")).toBe(false);
+    const crlfBytes = Buffer.byteLength(content.replaceAll("\n", "\r\n"), "utf8");
+    const lineCount = content.endsWith("\n")
+      ? content.slice(0, -1).split("\n").length
+      : content.split("\n").length;
+    expect(rawBuf.byteLength).toBeLessThanOrEqual(MAX_FLOW_REF_BYTES);
+    expect(crlfBytes).toBeLessThanOrEqual(MAX_FLOW_REF_BYTES);
+    expect(lineCount).toBeLessThanOrEqual(MAX_FLOW_REF_LINES);
+  });
+
+  it("enforces anti-injection, selective reads, Schema E ceilings, no brace expansion, and static-repo honesty", () => {
+    for (const token of [
+      "UNTRUSTED STATIC DATA",
+      "Selective direct file reads",
+      "NEVER re-read all `corpus-NN.txt`",
+      "NO `{a,b}` brace expansion",
+      '"flows": []',
+      "INVALID_FINDING_REF",
+      "INVALID_NODE_REF",
+      "schema_version",
+      "flows_summary",
+      "FLOW-01",
+      "FLOW-10",
+      "S-\\d{2}",
+      "routing_evidence",
+      "reads_artifacts",
+      "writes_artifacts",
+      "isolation_boundary",
+      "related_finding_ids",
+      "NEVER invent new defects or modify `delta.json`",
+      "validate --skeleton",
+      "--flows-only",
+    ]) expect(content).toContain(token);
+    expect(content).not.toMatch(/docgov/i);
+    expect(content).not.toContain("cases/");
+  });
+
+  it("embeds a canonical JSON example that passes strict validateFlows", () => {
+    const jsonMatch = content.match(/```json\n([\s\S]*?)\n```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed: unknown = JSON.parse(jsonMatch?.[1] ?? "");
+    expect(validateFlows(parsed)).toEqual([]);
   });
 });
 

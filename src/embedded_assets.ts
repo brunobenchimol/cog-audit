@@ -6,6 +6,7 @@
 export const SKILL_TEXT_ASSETS: readonly string[] = [
   "SKILL.md",
   "references/cognitive-rules.md",
+  "references/flow-extraction.md",
 ];
 
 let embeddedAssets: Map<string, string> | null = null;

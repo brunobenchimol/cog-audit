@@ -9,6 +9,7 @@ import {
   type GroundingStatus,
   type VerifiedEvidence,
 } from "./grounding_evidence.ts";
+import type { FlowsGroundingSummary, GroundedExecutionFlow } from "./grounding_flows.ts";
 import {
   MAX_DELTA_ERRORS,
   validateDelta,
@@ -19,10 +20,11 @@ import type { ConcreteNodeType, Severity, ValidationDiagnostic } from "./schema_
 
 /**
  * Stage 3a hybrid grounding verification, virtual node pruning, metric authority
- * overwrite, and payload merge (Spec 001 Sections 3.6 & 7).
+ * overwrite, and payload merge (Spec 001 Sections 3.6 & 7; Spec 006 §4.3).
  */
 
 export type { GroundingStatus };
+export type AuditScope = "full" | "defects_only" | "flows_only";
 export type NodeHealth = "critical" | "high" | "medium" | "low" | "ok";
 
 export interface GroundingSummary {
@@ -112,13 +114,17 @@ export interface BundlePayload {
     total_estimated_tokens: number;
     single_pass_max_tokens?: number;
     recommended_regime?: ExecutionRegime;
+    audit_scope?: AuditScope;
     counts: BundleCounts;
     grounding_summary: GroundingSummary;
+    flows_grounding?: FlowsGroundingSummary | null;
   };
   context_groups: SkeletonContextGroup[];
   nodes: BundleNode[];
   edges: BundleEdge[];
   findings: BundleFinding[];
+  execution_flows?: GroundedExecutionFlow[];
+  flows_summary?: string | null;
   diff: SnapshotDiff | null;
 }
 
@@ -345,14 +351,115 @@ export function groundAndMerge(skeleton: Skeleton, deltaInput: unknown, options:
         : skeleton.meta.single_pass_max_tokens !== undefined
           ? { recommended_regime: resolveRecommendedRegime(skeleton.meta.total_estimated_tokens, skeleton.meta.single_pass_max_tokens) }
           : {}),
+      audit_scope: "defects_only",
       counts,
       grounding_summary: groundingSummary,
+      flows_grounding: null,
     },
     context_groups: skeleton.context_groups.map((cg) => ({ ...cg, anchor_inheritance: cg.anchor_inheritance ?? "unknown", node_ids: [...cg.node_ids] })),
     nodes,
     edges,
     findings,
+    execution_flows: [],
+    flows_summary: null,
     diff: null,
   };
   return { payload, diagnostics: [] };
+}
+
+export interface FlowsOnlyPayloadInput {
+  execution_flows: GroundedExecutionFlow[];
+  flows_summary: string;
+  flows_grounding: FlowsGroundingSummary;
+}
+
+/**
+ * Builds a complete `BundlePayload` in `flows_only` scope (zero cognitive
+ * findings, all deterministic findings preserved, separate `flows_grounding`,
+ * and host-absolute `repo_root` stripped from `payload.meta`).
+ */
+export function buildFlowsOnlyPayload(
+  skeleton: Skeleton,
+  flowsResult: FlowsOnlyPayloadInput,
+  options: GroundAndMergeOptions = {},
+): BundlePayload {
+  const rawRepoRoot = path.resolve(options.repoRoot ?? skeleton.meta.repo_root);
+  const nodes: BundleNode[] = skeleton.nodes.map((n) => ({
+    id: n.id, type: n.type, virtual: false, label: n.label, path: n.path,
+    is_anchor: n.is_anchor, read_only: n.read_only, sha256: n.sha256,
+    bytes_lf: n.bytes_lf, bytes_crlf: n.bytes_crlf, lines: n.lines,
+    estimated_tokens: n.estimated_tokens, context_groups: [...n.context_groups],
+    budget: n.budget ? { ...n.budget } : null, in_degree: 0, out_degree: 0, health: "ok" as NodeHealth,
+  }));
+  const nodesById = new Map(nodes.map((n) => [n.id, n]));
+  const readOnlyNodeIds = new Set(skeleton.nodes.filter((n) => n.read_only).map((n) => n.id));
+  const edgeWidth = Math.max(3, String(skeleton.structural_edges.length).length);
+  const edges: BundleEdge[] = skeleton.structural_edges.map((se, idx) => ({
+    id: `E-${String(idx + 1).padStart(edgeWidth, "0")}`,
+    origin: "structural", source: se.source, target: se.target, relation: se.relation,
+    severity: null, summary: `Referenced at line ${se.source_line}`, source_line: se.source_line,
+  }));
+  for (const edge of edges) {
+    const src = nodesById.get(edge.source);
+    const tgt = nodesById.get(edge.target);
+    if (src) src.out_degree += 1;
+    if (tgt) tgt.in_degree += 1;
+  }
+  const bumpHealth = (nodeId: string, severity: Severity): void => {
+    const node = nodesById.get(nodeId);
+    if (node && HEALTH_RANK[severity] > HEALTH_RANK[node.health]) node.health = severity;
+  };
+  const findings: BundleFinding[] = skeleton.deterministic_findings.map((df) => ({
+    id: df.id,
+    fingerprint: computeFindingFingerprint("deterministic", df.category, df.node_ids, df.topic_key),
+    source: "deterministic", category: df.category, severity: df.severity, topic_key: df.topic_key,
+    title: df.title, summary: df.summary, node_ids: [...df.node_ids],
+    read_only_warning: df.node_ids.some((id) => readOnlyNodeIds.has(id)),
+    evidence: df.evidence.map((ev) => ({ path: ev.path, line_start: ev.line_start, line_end: ev.line_end, quote: ev.quote, grounding_status: "verified", original_lines: null })),
+    recommendation: df.recommendation,
+  }));
+  const counts: BundleCounts = { critical: 0, high: 0, medium: 0, low: 0, deterministic: 0, cognitive: 0 };
+  for (const f of findings) {
+    counts[f.severity] += 1;
+    counts[f.source] += 1;
+    for (const id of f.node_ids) bumpHealth(id, f.severity);
+  }
+  return {
+    schema_version: 1,
+    meta: {
+      generated_at: options.generatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      cog_audit_version: skeleton.meta.cog_audit_version,
+      profile_name: skeleton.meta.profile_name,
+      repo_name: skeleton.meta.repo_name ?? (path.basename(rawRepoRoot) || skeleton.meta.profile_name),
+      display_name: skeleton.meta.display_name ?? null,
+      report_lang: options.reportLang ?? skeleton.meta.report_lang,
+      commit_ref: skeleton.meta.commit_ref,
+      branch: skeleton.meta.branch,
+      commit_subject: skeleton.meta.commit_subject ?? null,
+      git_tag: skeleton.meta.git_tag ?? null,
+      audit_summary: flowsResult.flows_summary || "Flows-only run; cognitive defect audit skipped.",
+      total_files: skeleton.meta.total_files,
+      total_bytes_lf: skeleton.meta.total_bytes_lf,
+      total_bytes_crlf: skeleton.meta.total_bytes_crlf,
+      total_lines: skeleton.meta.total_lines,
+      total_estimated_tokens: skeleton.meta.total_estimated_tokens,
+      ...(skeleton.meta.single_pass_max_tokens !== undefined ? { single_pass_max_tokens: skeleton.meta.single_pass_max_tokens } : {}),
+      ...(skeleton.meta.recommended_regime !== undefined
+        ? { recommended_regime: skeleton.meta.recommended_regime }
+        : skeleton.meta.single_pass_max_tokens !== undefined
+          ? { recommended_regime: resolveRecommendedRegime(skeleton.meta.total_estimated_tokens, skeleton.meta.single_pass_max_tokens) }
+          : {}),
+      audit_scope: "flows_only",
+      counts,
+      grounding_summary: { total_evidences: 0, verified: 0, auto_shifted: 0, unverified: 0, pruned_virtual_nodes: 0 },
+      flows_grounding: { ...flowsResult.flows_grounding },
+    },
+    context_groups: skeleton.context_groups.map((cg) => ({ ...cg, anchor_inheritance: cg.anchor_inheritance ?? "unknown", node_ids: [...cg.node_ids] })),
+    nodes,
+    edges,
+    findings,
+    execution_flows: flowsResult.execution_flows,
+    flows_summary: flowsResult.flows_summary,
+    diff: null,
+  };
 }

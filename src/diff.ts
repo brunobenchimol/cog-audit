@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { partitionLikelyOngoing, type LikelyOngoingMatch } from "./diff_matching.ts";
-import type { BundleEdge, BundleFinding, BundleNode, BundlePayload } from "./grounding.ts";
+import type { AuditScope, BundleEdge, BundleFinding, BundleNode, BundlePayload } from "./grounding.ts";
 import type { Severity } from "./schema_profile.ts";
 
 export type { LikelyOngoingMatch } from "./diff_matching.ts";
@@ -68,6 +68,7 @@ export interface SnapshotDiff {
     commit_subject?: string | null;
     git_tag?: string | null;
     generated_at: string;
+    audit_scope: AuditScope | null;
   };
   resolved: DiffFindingSummary[];
   new: DiffFindingSummary[];
@@ -321,6 +322,7 @@ export function computeSnapshotDiff(
       commit_subject: prevPayload.meta.commit_subject ?? null,
       git_tag: prevPayload.meta.git_tag ?? null,
       generated_at: prevPayload.meta.generated_at,
+      audit_scope: prevPayload.meta.audit_scope ?? null,
     },
     resolved: partitioned.resolved,
     new: partitioned.new,

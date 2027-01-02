@@ -11,8 +11,10 @@ Usage:
   cog-audit discover --repo <dir> [--path <subpath>...] [--max-depth <int>] [--out <dir>] [--json]
   cog-audit collect  --repo <dir> [--profile <path>] [--out <dir>] [--report-lang <bcp47>] [--single-pass-max-tokens <int>] [--json]
   cog-audit validate --profile <path> [--json]
-  cog-audit validate --delta <path> --skeleton <path> [--repo <dir>] [--json]
-  cog-audit bundle   --skeleton <path> --delta <path> [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]
+  cog-audit validate --delta <path> --skeleton <path> [--flows <path>] [--repo <dir>] [--json]
+  cog-audit validate --flows <path> --flows-only --skeleton <path> [--repo <dir>] [--json]
+  cog-audit bundle   --skeleton <path> --delta <path> [--flows <path>] [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]
+  cog-audit bundle   --skeleton <path> --flows <path> --flows-only [--repo <dir>] [--compare <prev.html>] [--out <path>] [--report-lang <bcp47>] [--json]
   cog-audit install  [--scope repo|global] [--repo <dir>] [--ide antigravity|claude|all] [--track-skill | --no-gitignore] [--json]
   cog-audit --version | -v
   cog-audit --help
@@ -20,7 +22,7 @@ Usage:
 Subcommands:
   discover   Scan a target repository safely without a profile and emit repo-map.json.
   collect    Run Stage 1 deterministic collection, reference extraction, and corpus packing.
-  validate   Validate a .cog-audit.json profile or a Stage 2 delta.json (with Tier 1/2 grounding).
+  validate   Validate a .cog-audit.json profile, delta.json, and/or flows.json (with Tier 1/2 grounding).
   bundle     Ground, diff (optional), and assemble a single-file offline cog-audit.html viewer.
   install    Install SKILL.md, VERSION, inner .gitignore, and compiled binary (100% offline).
 

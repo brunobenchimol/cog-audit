@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "flows_summary": "Scale-canary models two operational flows: a two-phase collection/publication pipeline with parallel Phase 2 workers and a quarantine-isolated triage/recovery escalation flow.",
+  "flows": [
+    {
+      "id": "FLOW-01",
+      "name": "Collection & Publication Pipeline",
+      "trigger": "Operator invokes workflows/pipeline.md for a release candidate.",
+      "entry_node_id": "workflow:workflows_pipeline",
+      "steps": [
+        {
+          "step_id": "S-01",
+          "phase": 1,
+          "actor_node_id": "persona:workers_collector",
+          "action": "Collect candidate records and write the intermediate handoff snapshot.",
+          "loads_node_ids": [
+            "tool_dep:config_policy"
+          ],
+          "writes_artifacts": [
+            "runtime/handoff.json",
+            "work/evals/sub/file.json"
+          ],
+          "isolation_boundary": "quarantine",
+          "routing_evidence": [
+            {
+              "path": "workflows/pipeline.md",
+              "line_start": 7,
+              "line_end": 8,
+              "quote": "Invoke [collector](../workers/collector.md) to assemble candidate records."
+            },
+            {
+              "path": "workers/collector.md",
+              "line_start": 8,
+              "line_end": 8,
+              "quote": "Write the Phase 1 output payload to `runtime/handoff.json`, setting `stage: \"collected\"`."
+            }
+          ]
+        },
+        {
+          "step_id": "S-02",
+          "phase": 2,
+          "actor_node_id": "persona:workers_publisher",
+          "action": "Read handoff snapshot and publish candidate release artifacts.",
+          "loads_node_ids": [
+            "architecture_rule:docs_adr_adr_001_release_policy",
+            "persona:core_reviewer"
+          ],
+          "reads_artifacts": [
+            "runtime/handoff.json"
+          ],
+          "writes_artifacts": [
+            "runtime/handoff.json"
+          ],
+          "isolation_boundary": "quarantine",
+          "related_finding_ids": [
+            "F-001"
+          ],
+          "routing_evidence": [
+            {
+              "path": "workflows/pipeline.md",
+              "line_start": 13,
+              "line_end": 14,
+              "quote": "Wait for Phase 1 to complete, then invoke [publisher](../workers/publisher.md)."
+            },
+            {
+              "path": "workers/publisher.md",
+              "line_start": 13,
+              "line_end": 13,
+              "quote": "Read and mutate `runtime/handoff.json` previously created by [collector](collector.md)"
+            }
+          ]
+        },
+        {
+          "step_id": "S-03",
+          "phase": 2,
+          "actor_node_id": "persona:workers_notifier",
+          "action": "Dispatch summary alert conforming to upstream contract.",
+          "loads_node_ids": [
+            "spec:specs_upstream_contract"
+          ],
+          "reads_artifacts": [
+            "runtime/handoff.json"
+          ],
+          "isolation_boundary": null,
+          "routing_evidence": [
+            {
+              "path": "workflows/pipeline.md",
+              "line_start": 15,
+              "line_end": 15,
+              "quote": "Dispatch summary alerts via [notifier](../workers/notifier.md) following the [upstream contract](../specs/upstream-contract.md)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FLOW-02",
+      "name": "Failure Triage & Recovery Escalation",
+      "trigger": "A Phase 1 or Phase 2 run fails and requires incident escalation.",
+      "entry_node_id": "playbook:playbooks_triage",
+      "steps": [
+        {
+          "step_id": "S-01",
+          "phase": 1,
+          "actor_node_id": "playbook:playbooks_triage",
+          "action": "Inspect diagnostic logs and escalate unresolved defects to recovery.",
+          "loads_node_ids": [
+            "spec:specs_upstream_contract",
+            "persona:core_reviewer"
+          ],
+          "reads_artifacts": [
+            "work/evals/sub/file.json"
+          ],
+          "isolation_boundary": "quarantine",
+          "routing_evidence": [
+            {
+              "path": "playbooks/triage.md",
+              "line_start": 10,
+              "line_end": 10,
+              "quote": "Forward unresolved incidents to [recovery](recovery.md) and notify [reviewer](../core/reviewer.md)."
+            }
+          ]
+        },
+        {
+          "step_id": "S-02",
+          "phase": 2,
+          "actor_node_id": "playbook:playbooks_recovery",
+          "action": "Quarantine failing snapshot and re-run collector after baseline restore.",
+          "loads_node_ids": [
+            "architecture_rule:docs_adr_adr_002_storage_hygiene",
+            "persona:core_planner"
+          ],
+          "writes_artifacts": [
+            "work/evals/quarantine.json"
+          ],
+          "isolation_boundary": "quarantine",
+          "routing_evidence": [
+            {
+              "path": "playbooks/recovery.md",
+              "line_start": 7,
+              "line_end": 8,
+              "quote": "Quarantine the failing run snapshot under `work/evals` per [ADR-002](../docs/adr/ADR-002-storage-hygiene.md)."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

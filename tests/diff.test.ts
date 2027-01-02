@@ -315,6 +315,7 @@ describe("computeSnapshotDiff", () => {
       commit_subject: null,
       git_tag: null,
       generated_at: "2026-12-30T21:10:00Z",
+      audit_scope: null,
     });
 
     expect(diff.resolved.map((f) => f.fingerprint)).toEqual([fpResolved]);

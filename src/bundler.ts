@@ -9,8 +9,14 @@ import {
   computeSnapshotDiff,
   extractPayloadFromHtml,
 } from "./diff.ts";
-import { groundAndMerge, type BundlePayload } from "./grounding.ts";
+import {
+  buildFlowsOnlyPayload,
+  groundAndMerge,
+  type BundlePayload,
+} from "./grounding.ts";
+import { groundFlows } from "./grounding_flows.ts";
 import { loadDelta } from "./schema_delta.ts";
+import { loadFlowsFile } from "./schema_flows.ts";
 import type { ValidationDiagnostic } from "./schema_profile.ts";
 
 /**
@@ -44,7 +50,9 @@ export class BundleError extends Error {
 
 export interface BundleOptions {
   skeletonPath: string;
-  deltaPath: string;
+  deltaPath?: string;
+  flowsPath?: string;
+  flowsOnly?: boolean;
   repoRoot?: string;
   compareHtmlPath?: string;
   outPath?: string;
@@ -232,24 +240,23 @@ function resolveDisplayRepoName(meta: BundlePayload["meta"]): string {
  * Assembles the self-contained offline `cog-audit.html` deliverable.
  */
 export function bundleAuditHtml(options: BundleOptions): BundleResult {
-  const skeletonPath = path.resolve(options.skeletonPath);
-  const deltaPath = path.resolve(options.deltaPath);
+  if (options.flowsOnly && !options.flowsPath) {
+    throw new BundleError("MISSING_ARGUMENT", "Flag '--flows-only' requires '--flows <path>'.");
+  }
+  if (options.flowsOnly && options.deltaPath) {
+    throw new BundleError("INVALID_ARGUMENT", "Cannot combine '--delta' with '--flows-only'.");
+  }
+  if (!options.flowsOnly && !options.deltaPath) {
+    throw new BundleError("MISSING_ARGUMENT", "Bundle requires '--delta <path>' (or pass '--flows <path> --flows-only').");
+  }
 
+  const skeletonPath = path.resolve(options.skeletonPath);
   const loadedSkel = loadSkeletonFile(skeletonPath);
   if (!loadedSkel.skeleton || loadedSkel.diagnostics.length > 0) {
     throw new BundleError(
       "INVALID_SKELETON",
       `Invalid skeleton '${skeletonPath}'.`,
       loadedSkel.diagnostics,
-    );
-  }
-
-  const loadedDelta = loadDelta(deltaPath);
-  if (!loadedDelta.delta || loadedDelta.diagnostics.length > 0) {
-    throw new BundleError(
-      "INVALID_DELTA",
-      `Delta validation failed for '${deltaPath}'.`,
-      loadedDelta.diagnostics,
     );
   }
 
@@ -263,20 +270,65 @@ export function bundleAuditHtml(options: BundleOptions): BundleResult {
     );
   }
 
-  const merged = groundAndMerge(loadedSkel.skeleton, loadedDelta.delta, {
-    repoRoot,
-    reportLang: options.reportLang,
-    generatedAt: options.generatedAt,
-  });
-  if (!merged.payload || merged.diagnostics.length > 0) {
-    throw new BundleError(
-      "GROUNDING_FAILED",
-      `Delta grounding failed for '${deltaPath}'.`,
-      merged.diagnostics,
+  let payload: BundlePayload;
+  if (options.flowsOnly) {
+    const flowsPath = path.resolve(options.flowsPath!);
+    const loadedFlows = loadFlowsFile(flowsPath);
+    if (!loadedFlows.flows || loadedFlows.diagnostics.length > 0) {
+      throw new BundleError("INVALID_FLOWS", `Flows validation failed for '${flowsPath}'.`, loadedFlows.diagnostics);
+    }
+    const detFindingIds = new Set(loadedSkel.skeleton.deterministic_findings.map((f) => f.id));
+    const flowsRes = groundFlows(loadedSkel.skeleton, loadedFlows.flows, detFindingIds, repoRoot);
+    if (!flowsRes.execution_flows || !flowsRes.flows_grounding || flowsRes.flows_summary === undefined || flowsRes.diagnostics.length > 0) {
+      throw new BundleError("GROUNDING_FAILED", `Flows grounding failed for '${flowsPath}'.`, flowsRes.diagnostics);
+    }
+    payload = buildFlowsOnlyPayload(
+      loadedSkel.skeleton,
+      { execution_flows: flowsRes.execution_flows, flows_summary: flowsRes.flows_summary, flows_grounding: flowsRes.flows_grounding },
+      { repoRoot, reportLang: options.reportLang, generatedAt: options.generatedAt },
     );
-  }
+  } else {
+    const deltaPath = path.resolve(options.deltaPath!);
+    const loadedDelta = loadDelta(deltaPath);
+    if (!loadedDelta.delta || loadedDelta.diagnostics.length > 0) {
+      throw new BundleError(
+        "INVALID_DELTA",
+        `Delta validation failed for '${deltaPath}'.`,
+        loadedDelta.diagnostics,
+      );
+    }
 
-  const payload = merged.payload;
+    const merged = groundAndMerge(loadedSkel.skeleton, loadedDelta.delta, {
+      repoRoot,
+      reportLang: options.reportLang,
+      generatedAt: options.generatedAt,
+    });
+    if (!merged.payload || merged.diagnostics.length > 0) {
+      throw new BundleError(
+        "GROUNDING_FAILED",
+        `Delta grounding failed for '${deltaPath}'.`,
+        merged.diagnostics,
+      );
+    }
+    payload = merged.payload;
+
+    if (options.flowsPath) {
+      const flowsPath = path.resolve(options.flowsPath);
+      const loadedFlows = loadFlowsFile(flowsPath);
+      if (!loadedFlows.flows || loadedFlows.diagnostics.length > 0) {
+        throw new BundleError("INVALID_FLOWS", `Flows validation failed for '${flowsPath}'.`, loadedFlows.diagnostics);
+      }
+      const validFindingIds = new Set(payload.findings.map((f) => f.id));
+      const flowsRes = groundFlows(loadedSkel.skeleton, loadedFlows.flows, validFindingIds, repoRoot);
+      if (!flowsRes.execution_flows || !flowsRes.flows_grounding || flowsRes.flows_summary === undefined || flowsRes.diagnostics.length > 0) {
+        throw new BundleError("GROUNDING_FAILED", `Flows grounding failed for '${flowsPath}'.`, flowsRes.diagnostics);
+      }
+      payload.meta.audit_scope = "full";
+      payload.meta.flows_grounding = flowsRes.flows_grounding;
+      payload.execution_flows = flowsRes.execution_flows;
+      payload.flows_summary = flowsRes.flows_summary;
+    }
+  }
   if (options.compareHtmlPath && options.compareHtmlPath.trim().length > 0) {
     const comparePath = path.resolve(options.compareHtmlPath);
     let prevHtml: string;

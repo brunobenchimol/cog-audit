@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "flows_summary": "Static documentation repository with no operational orchestration or runtime handoffs.",
+  "flows": []
+}

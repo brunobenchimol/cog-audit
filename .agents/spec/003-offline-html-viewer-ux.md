@@ -1,11 +1,11 @@
 # Spec 003: Offline Single-File HTML Viewer (`cog-audit.html`) & Modular UI Architecture
 
 - **Spec ID:** `003`
-- **Status:** Implemented
-- **Target Version:** `v0.1.3`
-- **Date:** 2026-12-31
-- **Related ADRs:** ADR-006, ADR-007, ADR-008
-- **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md)
+- **Status:** Implemented (updated for `v0.2.0` Lens 5)
+- **Target Version:** `v0.2.0`
+- **Date:** 2027-01-01
+- **Related ADRs:** ADR-006, ADR-007, ADR-008, ADR-013
+- **Depends On:** [Spec 001](001-core-pipeline-and-schemas.md), [Spec 006](006-execution-flows-and-multi-subagent-orchestration.md)
 
 ---
 
@@ -21,11 +21,12 @@ This specification defines the complete user experience, visual grammar, interac
    - `ui/styles_panels.css` (`<= 320` lines, added in `v0.1.3`) — Right-panel tabs, executive summary, KPIs, finding cards, copy buttons, inspector, inventory, diff tab, modals, and tooltips.
    - `ui/tooltip.js` (`<= 200` lines) — Viewport-clamped floating hover tooltips and inline node/group/edge legend explanations.
    - `ui/layouts.js` (`<= 500` lines, added in `v0.1.1`) — Dedicated deterministic graph layout engines (Lens 2 non-overlapping partitioned compound grid, Lens 4 concentric/radial-by-depth from anchors, and helper geometry).
-   - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layout dispatch, Blast Radius, PNG export.
-   - `ui/inspector.js` (`<= 240` lines, extracted from `ui/panels.js` in `v0.1.3`) — Node Inspector and Budgets & Inventory tab renderers.
-   - `ui/panels.js` (`<= 360` lines) — Header identity/KPI rendering, Findings report (with per-card `Copy`), bidirectional sync, `localStorage` triage, and app bootstrap.
-   - `ui/diff_engine.js` (`<= 240` lines, added in `v0.1.2`) — Client-side HTML payload extraction (`DOMParser`), deterministic snapshot diff (including `baseline_meta.cog_audit_version`), and 1-to-N `likely_ongoing` pairing heuristic (100% parity with `src/diff.ts` + `src/diff_matching.ts`).
-   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer (with auditor version mismatch notice), client-side `Compare HTML...` (`FileReader`), full-report & single-finding Markdown and JSON exporters.
+   - `ui/graph.js` (`<= 500` lines) — Cytoscape initialization, 4 visual lenses, compound clusters, search, layout dispatch, Blast Radius, PNG export, and Lens 5 handoff.
+   - `ui/flows.js` (`<= 420` lines, added in `v0.2.0`) — Dedicated Lens 5 (`5 · Execution Flows`) viewer rendered in `#cy-flows` (isolating Lenses 1–4 state), deterministic phase-column layout, runtime state artifacts, `isolation_boundary` boxes, `Understand` / `Debug Overlay (N)` modes, step inspector renderer, and flow Markdown formatter.
+   - `ui/inspector.js` (`<= 240` lines, extracted from `ui/panels.js` in `v0.1.3`) — Node Inspector (delegating flow step/artifact views to `C.flows.renderStepInspector`) and Budgets & Inventory tab renderers.
+   - `ui/panels.js` (`<= 360` lines) — Header identity/KPI rendering, `audit_scope` startup & banner, Findings report (with per-card `Copy`), bidirectional sync, `localStorage` triage, and app bootstrap.
+   - `ui/diff_engine.js` (`<= 240` lines, added in `v0.1.2`) — Client-side HTML payload extraction (`DOMParser`), deterministic snapshot diff (including `baseline_meta.cog_audit_version` and `baseline_meta.audit_scope`), and 1-to-N `likely_ongoing` pairing heuristic (100% parity with `src/diff.ts` + `src/diff_matching.ts`).
+   - `ui/diff_export.js` (`<= 500` lines) — Diff panel renderer (with auditor version & scope-mismatch notices), client-side `Compare HTML...` (`FileReader`), full-report (including `Audit Scope` and `## Execution Flows (N)`) & single-finding Markdown and JSON exporters.
    - `ui/vendor/cytoscape.min.js` — Vendored Cytoscape.js library (sole exception to the 500-line rule).
 3. **`en-US` UI Chrome:** Every header, tab label, lens name, button, tooltip, badge, empty state, and column heading MUST be strictly `en-US`. Finding prose renders as provided in `payload.findings[]` (honoring `report_lang`), and quotes render verbatim.
 4. **Safe Embedded Payload:** JSON inside `<script id="cog-audit-data" type="application/json">` MUST escape `<` as `\u003c` and MUST NOT leak host-absolute paths.
@@ -129,7 +130,20 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 - **Quick Search (`/` or `Ctrl+K`):** Input box filtering nodes by `label`, `path`, or `id`; pressing `Enter` selects the top match, pans/zooms smoothly to it, and opens `Node Inspector`.
 - **Layout Switcher:** `Hierarchical DAG` (`breadthfirst`), `Concentric` (`concentric`), `Clustered` (`cose`).
 - **Blast Radius Mode:** Whenever a node is selected, a floating action bar appears at the bottom-center of the canvas: `Blast Radius: [1-hop] [2-hop] [All] [Reset (Esc)]`. Activating dims all nodes/edges outside the selected node's directed + undirected neighborhood (`opacity: 0.12`) and highlights upstream (`incomers`) and downstream (`outgoers`) impact cleanly.
-- **Keyboard Shortcuts:** `/` or `Ctrl+K` focuses search; `Esc` clears active selection, Blast Radius isolation, and open popovers; `1`–`4` switches lenses (when not typing in an input).
+- **Keyboard Shortcuts:** `/` or `Ctrl+K` focuses search; `Esc` clears active selection, Blast Radius isolation, and open popovers; `1`–`5` switches lenses (when not typing in an input).
+
+### 4.4 Lens 5 (`5 · Execution Flows`) & `audit_scope` UX (`ui/flows.js`, `v0.2.0`)
+- **Dedicated Canvas (`#cy-flows`):** Renders in a separate Cytoscape container alongside `#cy` (shown exclusively when Lens 5 is active while `#cy` is hidden) so Lenses 1–4 graph state remains untouched. Zoom/fit controls (`+`, `-`, `Fit`), theme toggle (`Dark`/`Light`), and PNG export forward cleanly to `#cy-flows` when active, with zero custom `wheelSensitivity`.
+- **Lens 5 Sub-Toolbar (visible only on Lens 5):**
+  1. Flow selector `<select id="flow-selector">` (`FLOW-XX · <name>`);
+  2. Mode toggle **`Understand`** *(default)* | **`Debug Overlay (N)`** where `N` is the exact count of distinct `related_finding_ids` across the selected flow;
+  3. Discrete `Flow evidence` trust pill reading `meta.flows_grounding` (strictly separate from the findings trust badge driven by `meta.grounding_summary`).
+- **Deterministic Layout & Visual Grammar:** Steps arranged left-to-right by sorted unique `phase` columns (parallel steps stacked vertically). Unique runtime state artifacts (`reads_artifacts[]`/`writes_artifacts[]`) sit in a lower lane aligned near producer/consumer phases. Solid arrows connect consecutive phase steps (`P -> P+1`); dashed arrows encode `writes` (`step -> artifact`) and `reads` (`artifact -> step`). Non-null `isolation_boundary` values group steps inside dashed compound container boxes.
+- **Modes:** `Understand` opens step/artifact details (including `loads_node_ids[]`, artifacts, boundary, clickable `related_finding_ids[]`, and disk-verified `routing_evidence[]`) in `Node Inspector`. `Debug Overlay` highlights affected steps/connected artifacts with highest-severity badges (`CRIT`/`HIGH`/`MED`/`LOW`) and jumps directly to the linked finding card on click.
+- **Scope UX States (`payload.meta.audit_scope || "defects_only"`):**
+  - `flows_only`: auto-opens on Lens 5 with `#scope-banner` displaying **`Flows-Only Run · Cognitive defect audit skipped`**.
+  - `defects_only` (and legacy `v0.1.x` payloads without `audit_scope`): opens on Lens 1; Lens 5 shows empty state **`Execution flow mapping skipped for this run`**.
+  - `full` with `execution_flows: []`: Lens 5 displays `payload.flows_summary` cleanly with zero errors.
 
 ---
 
@@ -174,7 +188,7 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 ### Tab 4: `Diff`
 - **Empty State (when no baseline is loaded):** Concise explanation + prominent **`Load Previous cog-audit.html...`** button invoking the same offline `FileReader` comparator as the header action.
 - **Populated State (from CLI `--compare` OR client-side `Compare HTML...`):**
-  - **Comparison Header (`v0.1.2` / `v0.1.3`):** Human-friendly Git labels showing `git_tag (commit_ref)` when tagged (or `branch@commit_ref`) for **Baseline → Current** plus truncated `commit_subject` (`<= 72` chars, full subject in `title` tooltip), degrading cleanly for legacy `v0.1.0`–`v0.1.2` snapshots where `git_tag`, `commit_subject`, or `cog_audit_version` are absent/`null`, alongside `Clear Comparison` (for client-side loads). Whenever `baseline_meta.cog_audit_version` differs from `meta.cog_audit_version`, display a subtle notice line (`Auditor version: v0.1.2 → v0.1.3`, or `legacy → v0.1.3` when baseline omitted it) reminding readers that deltas may reflect auditor upgrades or bugfixes.
+  - **Comparison Header (`v0.1.2` / `v0.1.3` / `v0.2.0`):** Human-friendly Git labels showing `git_tag (commit_ref)` when tagged (or `branch@commit_ref`) for **Baseline → Current** plus truncated `commit_subject` (`<= 72` chars, full subject in `title` tooltip), degrading cleanly for legacy `v0.1.0`–`v0.1.2` snapshots where `git_tag`, `commit_subject`, or `cog_audit_version` are absent/`null`, alongside `Clear Comparison` (for client-side loads). Whenever `baseline_meta.cog_audit_version` differs from `meta.cog_audit_version`, display a subtle notice line (`Auditor version: v0.1.2 → v0.1.3`, or `legacy → v0.1.3` when baseline omitted it) reminding readers that deltas may reflect auditor upgrades or bugfixes. Whenever `baseline_meta.audit_scope` differs from current `meta.audit_scope` (treating missing legacy scope as `"defects_only"`), display a prominent amber scope-mismatch warning banner: **`Audit scope changed: <baseScope> -> <currScope> — Resolved/New defect counts are not directly comparable.`**
   - **Clickable Summary Filter Pills (`v0.1.2`):** 4 pills — `Resolved (N)` (green) | `Likely Ongoing (N)` (amber/purple) | `New (N)` (red) | `Persistent (N)` (slate). Clicking filters or expands/scrolls cleanly to the corresponding section.
   - **Finding Delta Lists:**
     - `Resolved Findings` (rendered cleanly from baseline metadata so engineers confirm what disappeared);
@@ -192,12 +206,13 @@ A compact collapsible **Legend** sits in the bottom-left corner of the canvas.
 - Reads the selected `.html` file via `FileReader.readAsText()`.
 - Extracts `<script id="cog-audit-data" type="application/json">...</script>` via DOMParser (never `eval()` or `innerHTML` script execution).
 - Validates `schema_version === 1`.
-- Computes `resolved`, `likely_ongoing`, `new`, `persistent`, `baseline_meta` (including `cog_audit_version`, `commit_subject`, and `git_tag`), `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` and 1-to-N `likely_ongoing` matching rules** (Jaccard `>= 0.5`, strict-subset split rule, stopwords) implemented in `src/diff.ts` + `src/diff_matching.ts`, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
+- Computes `resolved`, `likely_ongoing`, `new`, `persistent`, `baseline_meta` (including `cog_audit_version`, `audit_scope`, `commit_subject`, and `git_tag`), `node_metric_deltas`, `nodes_added/removed`, and `edges_added/removed` using the **exact same `fingerprint` and 1-to-N `likely_ongoing` matching rules** (Jaccard `>= 0.5`, strict-subset split rule, stopwords) implemented in `src/diff.ts` + `src/diff_matching.ts`, guaranteeing 100% parity between CLI `--compare` and browser-loaded comparisons.
 
 ### 6.2 `Copy Report (MD)` Format
 Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or RFCs:
 - Header: `# Cognitive Architecture Audit — <DisplayRepoName> (<commit_ref>)` (where `<DisplayRepoName>` follows `meta.display_name || meta.repo_name || meta.profile_name`)
-- Metadata header includes `- **Auditor:** cog-audit vX.Y.Z` (when `meta.cog_audit_version` is present).
+- Metadata header includes `- **Auditor:** cog-audit vX.Y.Z` (when `meta.cog_audit_version` is present), `- **Audit Scope:** <auditScope>`, and `- **Flow Evidence:** ...` (when `meta.flows_grounding` is present).
+- Appends a concise `## Execution Flows (N)` section (delegated to `C.flows.formatFlowsMarkdown(payload)`) containing `flows_summary` and each flow's ID/name/trigger plus ordered steps (phase, actor, action, artifacts, isolation boundary).
 - Executive summary table: Severity counts, Origin split, Grounding Trust status, and Diff summary (if active).
 - Triage filter behavior:
   - Findings triaged as **`False Positive`** in `localStorage` are **omitted** from the main findings list (with a 1-line footer count: `*N findings suppressed as False Positive during local triage.*`).
@@ -215,7 +230,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 ## 7. Bundler Assembly & Acceptance Criteria (`src/bundler.ts`)
 
 ### Assembly Rules
-- `src/bundler.ts` reads `ui/template.html` and replaces exact deterministic placeholders (`__COG_AUDIT_TITLE__`, `__COG_AUDIT_GENERATOR__`, `/*__COG_AUDIT_CSS__*/`, `/*__COG_AUDIT_CYTOSCAPE__*/`, `/*__COG_AUDIT_JS__*/`, `__COG_AUDIT_JSON__`)—never concatenating arbitrary untrusted HTML. Both `ui/styles.css` + `ui/styles_panels.css` are concatenated into `/*__COG_AUDIT_CSS__*/`, and `ui/inspector.js` is bundled alongside `ui/panels.js` in `/*__COG_AUDIT_JS__*/`.
+- `src/bundler.ts` reads `ui/template.html` and replaces exact deterministic placeholders (`__COG_AUDIT_TITLE__`, `__COG_AUDIT_GENERATOR__`, `/*__COG_AUDIT_CSS__*/`, `/*__COG_AUDIT_CYTOSCAPE__*/`, `/*__COG_AUDIT_JS__*/`, `__COG_AUDIT_JSON__`)—never concatenating arbitrary untrusted HTML. Both `ui/styles.css` + `ui/styles_panels.css` are concatenated into `/*__COG_AUDIT_CSS__*/`, and `ui/inspector.js` + `ui/flows.js` are bundled alongside `ui/panels.js` in `/*__COG_AUDIT_JS__*/`.
 - Escape every `<` inside serialized JSON as `\u003c` and `-->` as `--\u003e` inside script blocks.
 - Post-bundle self-check in `bundler.ts` asserts:
   1. No unreplaced `/*__COG_AUDIT_*__*/` placeholders remain.
@@ -224,7 +239,7 @@ Generates a clean Markdown summary ready to paste into Pull Requests, Issues, or
 
 ### Acceptance Criteria (Spec 003)
 Before Spec 003 moves from `Approved` to `Implemented`:
-1. Every authored file in `ui/` (`template.html`, `styles.css`, `styles_panels.css`, `tooltip.js`, `layouts.js`, `graph.js`, `inspector.js`, `panels.js`, `diff_engine.js`, `diff_export.js`) is **`<= 500` lines**.
+1. Every authored file in `ui/` (`template.html`, `styles.css`, `styles_panels.css`, `tooltip.js`, `layouts.js`, `graph.js`, `flows.js`, `inspector.js`, `panels.js`, `diff_engine.js`, `diff_export.js`) is **`<= 500` lines**.
 2. Bundled `cog-audit.html` opens cleanly via `file://` with **zero console errors** and **zero network requests** in browser DevTools.
 3. All 4 lenses render cleanly on a 30–50 node graph (including compound clusters in Lens 2 and Budget Heatmap in Lens 3) without hub-node overlap in default Lens 1 (`Risk`).
 4. Bidirectional sync works in both directions (Finding ↔ Graph, Node Inspector ↔ Graph, Inventory Row ↔ Graph).

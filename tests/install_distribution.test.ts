@@ -428,6 +428,7 @@ describe("Win32 path parity, zip archive, llms.txt & governance invariants", () 
     expect(llmsText).toContain("raw.githubusercontent.com");
     expect(llmsText).toContain("preserving inner `.gitignore`");
     expect(llmsText).toContain("references/cognitive-rules.md");
+    expect(llmsText).toContain("references/flow-extraction.md");
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const skillText = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8");

@@ -1,11 +1,11 @@
 # cog-audit — Agentic Install Discovery
 
-Offline cognitive auditor for Markdown AI agent repos. Zero network in CLI/UI; downloads only from verified GitHub Releases.
+Offline auditor for Markdown AI agent repos (`full`, `defects_only`, `flows_only`). Zero network in CLI/UI; downloads only from verified GitHub Releases.
 
 ## Rules (No `git clone`)
-- NEVER run `git clone` to install/upgrade. Fetch raw `https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt` and release assets directly.
-- Install ONLY for your active IDE by default (`--ide antigravity` or `--ide claude`); use `--ide all` only if explicitly requested.
-- Ask user confirmation before downloading; verify `SHA256SUMS.txt` before execution.
+- NEVER `git clone` to install/upgrade. Fetch raw `https://raw.githubusercontent.com/brunobenchimol/cog-audit/main/llms.txt` and release assets directly.
+- Install for your active IDE by default (`--ide antigravity` or `--ide claude`); `--ide all` only if requested.
+- Confirm before download; verify `SHA256SUMS.txt` first.
 
 ## Releases
 - Latest: https://github.com/brunobenchimol/cog-audit/releases/latest/download
@@ -20,9 +20,9 @@ Offline cognitive auditor for Markdown AI agent repos. Zero network in CLI/UI; d
 - Win: `& .\install.ps1 -Scope repo -Ide antigravity` (or `claude`)
 - POSIX/WSL: `bash install.sh --scope repo --ide antigravity` (or `claude`)
 - Manual: verify SHA-256 of binary against `SHA256SUMS.txt`, run `<bin> install --scope repo|global --ide antigravity|claude [--track-skill|--no-gitignore]`.
-- Upgrade: compare `VERSION` vs latest, confirm, verify `SHA256SUMS.txt`, atomically replace `SKILL.md` + `references/cognitive-rules.md` + `VERSION` + `bin/`, preserving inner `.gitignore`.
+- Upgrade: compare `VERSION` vs latest, confirm, verify `SHA256SUMS.txt`, atomically replace `SKILL.md` + `references/cognitive-rules.md` + `references/flow-extraction.md` + `VERSION` + `bin/`, preserving inner `.gitignore`.
 
 ## Paths & Inner `.gitignore`
 - Repo: `.agents/skills/cog-audit` (Antigravity), `.claude/skills/cog-audit` (Claude Code)
 - Global: `~/.gemini/antigravity/skills/cog-audit`, `~/.claude/skills/cog-audit`
-- Never edits `<repo>/.gitignore` or `.git/info/exclude`. Default inner `.gitignore`: `*` (preserved on upgrade unless `--track-skill`=`bin/` or `--no-gitignore`).
+- Never edits `<repo>/.gitignore` or `.git/info/exclude`. Default inner `.gitignore`: `*` (kept on upgrade unless `--track-skill`=`bin/` or `--no-gitignore`).

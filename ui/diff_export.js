@@ -269,6 +269,9 @@
       : (typeof meta.cog_audit_version === "string" && meta.cog_audit_version.trim() ? "v" + meta.cog_audit_version.trim().replace(/^[vV]+/, "") : "");
 
     const auditScope = meta.audit_scope || "defects_only";
+    const trustLine = auditScope === "flows_only"
+      ? "- **Grounding Trust:** Skipped (flows_only \u2014 cognitive defect audit skipped)"
+      : "- **Grounding Trust:** " + trustText + " (verified: " + gs.verified + ", auto-shifted: " + gs.auto_shifted + ", unverified: " + gs.unverified + ")";
     const fg = meta.flows_grounding;
     const flowEvLine = fg
       ? ["- **Flow Evidence:** verified: " + fg.verified + ", auto-shifted: " + fg.auto_shifted + ", unverified: " + fg.unverified]
@@ -283,7 +286,7 @@
       ...(meta.git_tag ? ["- **Git Tag:** `" + meta.git_tag + "`"] : []),
       ...(meta.commit_subject ? ["- **Commit:** " + meta.commit_subject] : []),
       "- **Report Language:** " + (meta.report_lang || "en-US"),
-      "- **Grounding Trust:** " + trustText + " (verified: " + gs.verified + ", auto-shifted: " + gs.auto_shifted + ", unverified: " + gs.unverified + ")",
+      trustLine,
       ...flowEvLine,
       "",
       "| Critical | High | Medium | Low | Deterministic | Cognitive |",

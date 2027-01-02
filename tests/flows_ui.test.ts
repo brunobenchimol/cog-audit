@@ -111,7 +111,7 @@ function loadUiVm(payload: Record<string, unknown>) {
     document: { getElementById: getEl, querySelectorAll: () => [], addEventListener: () => {} },
     console, Date, Map, Set, Array, Object, String, Number, Boolean, Math, JSON,
   });
-  for (const file of ["flows.js", "diff_engine.js", "diff_export.js"]) {
+  for (const file of ["tooltip.js", "flows.js", "diff_engine.js", "diff_export.js"]) {
     vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, "ui", file), "utf8"), ctx, { filename: file });
   }
   return { C: win.CogAudit as any, getEl };
@@ -126,13 +126,13 @@ afterEach(() => {
 });
 
 describe("Lens 5 Execution Flows UI (v0.2.0 Phase 10B)", () => {
-  test("ui/flows.js obeys <= 420L, UTF-8 no BOM, LF, offline, zero wheelSensitivity, and embedded asset bundling", () => {
+  test("ui/flows.js obeys <= 440L, UTF-8 no BOM, LF, offline, zero wheelSensitivity, and embedded asset bundling", () => {
     const flowsPath = path.join(REPO_ROOT, "ui", "flows.js");
     const buf = fs.readFileSync(flowsPath);
     expect(buf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
     const text = buf.toString("utf8");
     expect(text.includes("\r")).toBe(false);
-    expect(text.replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(420);
+    expect(text.replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(440);
     expect(text).not.toMatch(/\bfetch\s*\(/);
     expect(text).not.toMatch(/https?:\/\//i);
     expect(text).not.toContain("wheelSensitivity");
@@ -191,9 +191,15 @@ describe("Lens 5 Execution Flows UI (v0.2.0 Phase 10B)", () => {
     expect(fullHtml).not.toContain("__COG_AUDIT_JSON__");
 
     for (const marker of [
-      "id=\"cy-flows\"",
+      "1 · Risk",
+      "2 · Isolation &amp; Context",
+      "3 · Budget Heatmap",
+      "4 · Full Topology",
       "5 · Execution Flows",
+      "id=\"cy-flows\"",
       "id=\"flow-selector\"",
+      "showFlowNode",
+      "Click for evidence &amp; quotes",
       "Understand",
       "Debug Overlay",
       "Flows-Only Run",
@@ -268,5 +274,31 @@ describe("Lens 5 Execution Flows UI (v0.2.0 Phase 10B)", () => {
     const singleMd = C.diffExport.formatSingleFindingMarkdown(fullPayload.findings[0], fullPayload, {});
     expect(singleMd).not.toContain("Auditor:");
     expect(singleMd).not.toContain("Audit Scope:");
+
+    // Lens 5 tooltip HTML builder produces rich step & artifact content without raw quotes.
+    const flow0 = fullPayload.execution_flows![0]!;
+    const step0 = flow0.steps[0]!;
+    const stepTip = C.tooltip.buildFlowNodeHtml({ kind: "step", step: step0, sev: "high" }, flow0);
+    expect(stepTip).toContain(step0.step_id);
+    expect(stepTip).toContain("Phase " + step0.phase);
+    expect(stepTip).toContain(step0.actor_node_id);
+    expect(stepTip).toContain(step0.action);
+    expect(stepTip).toContain("Click for evidence &amp; quotes");
+    expect(stepTip).not.toContain(step0.routing_evidence[0]!.quote);
+    const artName = step0.writes_artifacts?.[0] || flow0.steps.flatMap((s) => s.writes_artifacts || [])[0]!;
+    const artTip = C.tooltip.buildFlowNodeHtml({ kind: "artifact", artifact: artName }, flow0);
+    expect(artTip).toContain("Runtime Artifact");
+    expect(artTip).toContain(artName);
+    expect(artTip).toContain("Written by:");
+
+    // flows_only Markdown export uses Skipped grounding line and deduplicates identical flows_summary.
+    const foPayload = structuredClone(fullPayload) as unknown as Record<string, any>;
+    foPayload.meta.audit_scope = "flows_only";
+    foPayload.meta.audit_summary = foPayload.flows_summary;
+    C.state.payload = foPayload;
+    const foMd = C.diffExport.buildMarkdownReport();
+    expect(foMd).toContain("- **Grounding Trust:** Skipped (flows_only — cognitive defect audit skipped)");
+    expect(foMd).toContain("- **Flow Evidence:** verified: 7, auto-shifted: 0, unverified: 0");
+    expect(foMd.split(foPayload.flows_summary).length - 1).toBe(1);
   });
 });

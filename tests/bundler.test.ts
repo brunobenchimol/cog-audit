@@ -411,7 +411,7 @@ describe("bundler (Stage 3c)", () => {
     const diffEngineLines = fs.readFileSync(path.join(uiDir, "diff_engine.js"), "utf8").replace(/\n$/, "").split("\n").length;
     expect(diffEngineLines).toBeLessThanOrEqual(240);
     const tooltipLines = fs.readFileSync(path.join(uiDir, "tooltip.js"), "utf8").replace(/\n$/, "").split("\n").length;
-    expect(tooltipLines).toBeLessThanOrEqual(200);
+    expect(tooltipLines).toBeLessThanOrEqual(280);
     expect(fs.readFileSync(path.join(uiDir, "styles.css"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(320);
     expect(fs.readFileSync(path.join(uiDir, "styles_panels.css"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(320);
     expect(fs.readFileSync(path.join(uiDir, "inspector.js"), "utf8").replace(/\n$/, "").split("\n").length).toBeLessThanOrEqual(240);

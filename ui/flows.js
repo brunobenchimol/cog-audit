@@ -236,7 +236,15 @@
     if (cyEl) cyEl.hidden = false;
     if (!cyFlows) {
       cyFlows = window.cytoscape({ container: cyEl, elements: [], style: buildStyles() });
+      cyFlows.on("mouseover", "node.flow-step, node.flow-artifact", (evt) => {
+        if (C.tooltip && C.tooltip.showFlowNode) C.tooltip.showFlowNode(evt.target.data(), evt, getFlowById(selectedFlowId), cyFlows);
+      });
+      cyFlows.on("mousemove", "node.flow-step, node.flow-artifact", (evt) => {
+        if (C.tooltip && C.tooltip.position) C.tooltip.position(evt, cyFlows);
+      });
+      cyFlows.on("mouseout pan zoom drag grab", () => { if (C.tooltip) C.tooltip.hide(); });
       cyFlows.on("tap", "node", (evt) => {
+        if (C.tooltip) C.tooltip.hide();
         const d = evt.target.data();
         if (d.kind === "step") {
           selectedEl = { kind: "step", flowId: d.flowId, stepId: d.stepId };
@@ -251,6 +259,7 @@
         }
       });
     }
+    if (C.tooltip) C.tooltip.hide();
     cyFlows.elements().remove(); cyFlows.add(buildFlowElements(flow)); cyFlows.resize(); cyFlows.fit(cyFlows.elements(), 44);
   }
 
@@ -313,10 +322,11 @@
   function formatFlowsMarkdown(payload) {
     const flows = payload && Array.isArray(payload.execution_flows) ? payload.execution_flows : [];
     const summary = payload && typeof payload.flows_summary === "string" ? payload.flows_summary.trim() : "";
+    const auditSum = payload && ((payload.meta && typeof payload.meta.audit_summary === "string" && payload.meta.audit_summary) || (typeof payload.audit_summary === "string" && payload.audit_summary) || "").trim();
     const scope = (payload && payload.meta && payload.meta.audit_scope) || "defects_only";
     if (flows.length === 0 && !summary && scope === "defects_only") return "";
     const lines = ["## Execution Flows (" + flows.length + ")", ""];
-    if (summary) lines.push(summary, "");
+    if (summary && summary !== auditSum) lines.push(summary, "");
     flows.forEach((f) => {
       lines.push("### " + f.id + ": " + f.name, "- **Trigger:** " + f.trigger, "- **Entry Node:** `" + f.entry_node_id + "`", "");
       (f.steps || []).forEach((s, idx) => {
@@ -345,7 +355,7 @@
 
   C.flows = {
     getAuditScope, show: () => { wireControls(); renderSelectedFlow(); },
-    hide: () => { const e = document.getElementById("flows-empty-state"), c = document.getElementById("cy-flows"); if (e) e.hidden = true; if (c) c.hidden = true; },
+    hide: () => { if (C.tooltip) C.tooltip.hide(); const e = document.getElementById("flows-empty-state"), c = document.getElementById("cy-flows"); if (e) e.hidden = true; if (c) c.hidden = true; },
     hasSelection: () => selectedEl !== null, clearSelection: () => { selectedEl = null; },
     renderStepInspector, formatFlowsMarkdown,
     resize: () => { if (cyFlows) cyFlows.resize(); },

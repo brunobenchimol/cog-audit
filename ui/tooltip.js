@@ -41,22 +41,23 @@
     if (el) el.hidden = true;
   }
 
-  function getClientCoords(evt) {
+  function getClientCoords(evt, cyRef) {
     const orig = evt && evt.originalEvent;
     if (orig && typeof orig.clientX === "number" && typeof orig.clientY === "number") {
       return { x: orig.clientX, y: orig.clientY };
     }
-    if (boundCy && evt && evt.renderedPosition) {
-      const rect = boundCy.container().getBoundingClientRect();
+    const targetCy = cyRef || (evt && evt.cy) || boundCy;
+    if (targetCy && evt && evt.renderedPosition) {
+      const rect = targetCy.container().getBoundingClientRect();
       return { x: rect.left + evt.renderedPosition.x, y: rect.top + evt.renderedPosition.y };
     }
     return { x: 0, y: 0 };
   }
 
-  function position(evt) {
+  function position(evt, cyRef) {
     const el = ensureEl();
     if (!el || el.hidden) return;
-    const pt = getClientCoords(evt);
+    const pt = getClientCoords(evt, cyRef);
     const pad = 10;
     const offset = 14;
     const w = el.offsetWidth;
@@ -71,12 +72,12 @@
     el.style.top = y + "px";
   }
 
-  function show(html, evt) {
+  function show(html, evt, cyRef) {
     const el = ensureEl();
     if (!el || !html) { hide(); return; }
     el.innerHTML = html;
     el.hidden = false;
-    position(evt);
+    position(evt, cyRef);
   }
 
   function nodeTypeLabel(node) {
@@ -176,6 +177,44 @@
       detail;
   }
 
+  function buildFlowNodeHtml(d, flow) {
+    if (!d) return "";
+    const esc = C.ui.esc;
+    if (d.kind === "artifact") {
+      const steps = (flow && Array.isArray(flow.steps)) ? flow.steps : [];
+      const writers = steps.filter((s) => (s.writes_artifacts || []).includes(d.artifact)).map((s) => s.step_id);
+      const readers = steps.filter((s) => (s.reads_artifacts || []).includes(d.artifact)).map((s) => s.step_id);
+      const rows = (writers.length ? "<span>Written by:</span><span class=\"mono gt-val\">" + esc(writers.join(", ")) + "</span>" : "") +
+        (readers.length ? "<span>Read by:</span><span class=\"mono gt-val\">" + esc(readers.join(", ")) + "</span>" : "");
+      return "<div class=\"gt-header\"><span class=\"badge b-drift\">Runtime Artifact</span></div>" +
+        "<div class=\"gt-title mono\" style=\"word-break:break-all\">" + esc(d.artifact) + "</div>" +
+        (rows ? "<div class=\"gt-metrics\">" + rows + "</div>" : "");
+    }
+    if (d.kind !== "step" || !d.step) return "";
+    const s = d.step;
+    const actor = C.state && C.state.nodesById ? C.state.nodesById.get(s.actor_node_id) : null;
+    const relIds = Array.isArray(s.related_finding_ids) ? s.related_finding_ids : [];
+    const sevBadge = relIds.length && d.sev
+      ? "<span class=\"badge b-" + esc(d.sev) + "\">" + esc(d.sev.toUpperCase()) + "</span>" : "";
+    const bndBadge = s.isolation_boundary
+      ? "<span class=\"badge b-medium\">" + esc(s.isolation_boundary) + "</span>" : "";
+    const actorSub = esc(s.actor_node_id) + (actor && actor.path ? " (" + esc(actor.path) + ")" : "");
+    const row = (lbl, list) => list && list.length
+      ? "<span>" + lbl + ":</span><span class=\"mono gt-val\" style=\"word-break:break-word\">" + esc(list.join(", ")) + "</span>" : "";
+    const metrics = row("Loads", s.loads_node_ids) + row("Reads", s.reads_artifacts) +
+      row("Writes", s.writes_artifacts) + row("Findings", relIds);
+    return "<div class=\"gt-header\"><span class=\"gt-title mono\">" + esc(s.step_id) + " &middot; Phase " + s.phase + "</span>" +
+        "<div class=\"gt-badges\">" + bndBadge + sevBadge + "</div></div>" +
+      "<div class=\"gt-sub mono\">" + actorSub + "</div>" +
+      "<div class=\"gt-legend\">" + esc(s.action) + "</div>" +
+      (metrics ? "<div class=\"gt-metrics\">" + metrics + "</div>" : "") +
+      "<div class=\"gt-summary\" style=\"font-style:italic\">Click for evidence &amp; quotes</div>";
+  }
+
+  function showFlowNode(d, evt, flow, cyRef) {
+    show(buildFlowNodeHtml(d, flow), evt, cyRef);
+  }
+
   function bind(cy) {
     boundCy = cy;
     cy.on("mouseover", "node", (evt) => show(buildNodeHtml(evt.target), evt));
@@ -188,5 +227,5 @@
     window.addEventListener("blur", hide);
   }
 
-  C.tooltip = { bind, hide, NODE_TYPE_LEGEND, EDGE_RELATION_LEGEND };
+  C.tooltip = { bind, hide, position, showFlowNode, buildFlowNodeHtml, NODE_TYPE_LEGEND, EDGE_RELATION_LEGEND };
 })();

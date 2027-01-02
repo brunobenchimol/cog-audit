@@ -257,7 +257,18 @@ function main(): void {
       const outBinary = path.join(DIST_DIR, spec.binaryFile);
       console.log(`Building ${spec.binaryFile} (${spec.bunTarget}, v${version})...`);
       const proc = Bun.spawnSync(
-        ["bun", "build", "--compile", "--target", spec.bunTarget, entryPath, "--outfile", outBinary],
+        [
+          "bun",
+          "build",
+          "--compile",
+          "--minify",
+          "--sourcemap=none",
+          "--target",
+          spec.bunTarget,
+          entryPath,
+          "--outfile",
+          outBinary,
+        ],
         { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit" },
       );
       if (proc.exitCode !== 0) {

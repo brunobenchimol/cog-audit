@@ -37,7 +37,7 @@ curl -fsSL https://github.com/brunobenchimol/cog-audit/releases/latest/download/
 bash /tmp/cog-audit-install.sh --scope repo --ide antigravity
 ```
 
-> **Upgrade:** Fetch raw `llms.txt` (no `git clone`), compare `<skill_dir>/VERSION` against the latest release, confirm with the user, verify `SHA256SUMS.txt`, and rerun the bootstrapper or atomically replace `SKILL.md` + `VERSION` + `bin/`—existing inner `.gitignore` files are preserved untouched unless `--track-skill` / `--no-gitignore` is explicitly specified.
+> **Upgrade:** Fetch raw `llms.txt` (no `git clone`), compare `<skill_dir>/VERSION` against the latest release, confirm with the user, verify `SHA256SUMS.txt`, and rerun the bootstrapper or atomically replace `SKILL.md` + `references/cognitive-rules.md` + `VERSION` + `bin/`—existing inner `.gitignore` files are preserved untouched unless `--track-skill` / `--no-gitignore` is explicitly specified.
 > Pass `--track-skill` / `-TrackSkill` to track `SKILL.md` + `VERSION` + `.gitignore` (`bin/`) for team repos (Thin Skill + Auto-Bootstrap mode), or `--scope global` / `-Scope global` for user-wide install.
 
 ---
@@ -65,15 +65,18 @@ Modern agent repositories are defined primarily in Markdown and structured confi
   cog-audit discover  ──►  repo-map.json  ──►  LLM proposes .cog-audit.json  ──►  Human approves
 
 [Stage 1 — Deterministic Collector, 0 tokens]
-  cog-audit collect   ──►  skeleton.json + adaptive corpus chunks (32 / 40 / 45 KB)
+  cog-audit collect   ──►  skeleton.json + skeleton-brief.md + adaptive corpus chunks (32 / 40 / 45 KB)
                            • Exact SHA-256, bytes (LF/CRLF), lines, estimated tokens
                            • Structural edges (links, backtick refs, globs)
+                           • Token-gated recommended_regime (single_pass vs. map_reduce)
                            • Deterministic findings (broken links/refs, orphans, cycles, budgets)
 
-[Stage 2 — Cognitive Audit Skill, LLM in Antigravity / Claude Code]
-  SKILL.md            ──►  delta.json (Semantic Delta ONLY — never re-emits nodes or metrics)
+[Stage 2 — Progressive Disclosure Skill, LLM in Antigravity / Claude Code]
+  SKILL.md +          ──►  delta.json (Semantic Delta ONLY — never re-emits nodes or metrics)
+  references/              • Loads references/cognitive-rules.md once at Pass 2 start
+  cognitive-rules.md       • Reads compact skeleton-brief.md first (skips raw structural_edges JSON)
+                           • Token-gated single_pass or map_reduce (with automatic sequential fallback)
                            • Runs under strict Prompt-Injection Isolation (files treated as DATA)
-                           • Emits semantic risk edges, virtual gaps/artifacts, and cited findings
 
 [Stage 3 — Grounding Validator & Single-File Bundler, 0 tokens]
   cog-audit bundle    ──►  {tmp}/cog-audit/<profile>/cog-audit.html
@@ -88,6 +91,9 @@ Modern agent repositories are defined primarily in Markdown and structured confi
 ## Key Capabilities
 
 - **Repository-Agnostic Discovery (`discover`):** Respects `.gitignore` (plus `.aiignore`, `.claudeignore`, `.cursorignore`), uses `max_depth: 2` by default while automatically bypassing depth limits for standard agentic namespaces (`.agents/`, `.claude/`, `.gemini/`, `.cursor/rules/`, `.github/instructions/`, etc.), flags suspected business-data folders without reading their content, and extracts safe 10-line previews for poorly formatted Markdown files.
+- **Progressive Disclosure Skill Layout:** Installed skills separate the lean entry point (`SKILL.md`, `<= 7 KB` target) from the on-demand Stage 2 rulebook (`references/cognitive-rules.md`, loaded once at Pass 2 start), keeping initial agent context overhead minimal while preserving full calibration rules (`BUG-01`, `BUG-02`, `BUG-04`, `UX-03`) and strict Schema D contracts.
+- **Stage 1 Context Diet (`skeleton-brief.md`):** `collect` emits a compact Markdown briefing (`skeleton-brief.md`) alongside `skeleton.json`, summarizing header metadata, token-gated regime, `context_groups`, node inventory, deterministic findings, and topology counts without dumping verbose raw `structural_edges` JSON arrays into the Stage 2 context window.
+- **Token-Gated Map-Reduce with Automatic Sequential Fallback:** Stage 2 selects `single_pass` or `map_reduce` strictly by comparing `estimated_tokens` against `single_pass_max_tokens` (default **`400,000`**; override via `.cog-audit.json`, `collect --single-pass-max-tokens <int>`, or conversationally at Pass 2). Above the threshold, chunks partition into thematic batches (`3–4` chunks, `<= 60,000` tokens/batch) processed by isolated Map subagents writing `{tmp}/cog-audit/<slug>/notes-batch-NN.md`—automatically degrading to sequential in-session batches flushed to disk when subagents are unavailable—followed by a single Reduce synthesis pass.
 - **Adaptive Soft-Ceiling Corpus Packing:** Groups files by `context_group` and directory affinity using a `32 KB` soft target, `40 KB` grace band, and `45 KB` hard split ceiling (splitting only at Markdown headings) while preserving original source line numbers (`0042 | ...`).
 - **Multi-Agent Graph Taxonomy:** Models `architecture_rule`, `persona`, `playbook`, `skill`, `workflow`, `spec`, `tool_dep`, `state_artifact`, and `gap_virtual` nodes, `read_only` synced specs, explicit `context_groups` (`co_loaded` vs. `mutually_exclusive`), and risk edges (`contradicts`, `overlaps`, `drifts_from`, `missing_coverage`, `quarantined_from`, `writes_conflict`).
 - **Hybrid Grounding & Anti-Hallucination:** Structural errors (`node_id` or `path` mismatch) fail fast; valid verbatim quotes shifted by a few lines auto-correct with a warning; unverified quotes are tagged `[UNVERIFIED_EVIDENCE]`. Strictly capped at **1 retry**.
@@ -113,6 +119,10 @@ Use the bootstrapper commands in [Agentic Install](#agentic-install-llm-quicksta
 # Global install for Antigravity and Claude Code
 ./cog-audit install --scope global --ide all
 ```
+
+### Binary Footprint & Packaging Posture
+
+Standalone compiled binaries bundle the **irreducible Bun runtime** (JavaScriptCore, Zig runtime, and SQLite): historically `~95–115 MB` uncompressed (`~45–55 MB` compressed) on earlier Bun releases and **`~161–163 MB` uncompressed (`~76–77 MiB` compressed)** on Bun `1.5.0`, while `cog-audit`'s own code, embedded UI, vendored Cytoscape, and skill files account for `< 0.8 MB` (`~0.5%` of total binary size). Compiled builds pass `--minify --sourcemap=none` and **intentionally avoid UPX or executable packers**, which trigger false-positive quarantine alerts in Windows Defender and enterprise EDR agents on unsigned binaries. Environments that prohibit large or unsigned executables will be served by the planned **`< 600 KB` text-only `cog-audit-zero-bin` edition (`v0.2.0`)**.
 
 ### 2. Source Checkout (Dev Mode — `bun link` + Symlink)
 Run inside WSL/Linux/macOS (or Windows with Bun installed) from the repository root:
@@ -142,8 +152,11 @@ ln -sfn /path/to/cog-audit ~/.claude/skills/cog-audit
 # 1. Optional first-time discovery for a repository without .cog-audit.json
 cog-audit discover --repo /path/to/target-repo
 
-# 2. Stage 1: Collect deterministic skeleton and paginated corpus chunks
+# 2. Stage 1: Collect deterministic skeleton, skeleton-brief.md, and corpus chunks
 cog-audit collect --repo /path/to/target-repo
+
+# Optional: Override token gate threshold (default: 400000, min: 1000)
+cog-audit collect --repo /path/to/target-repo --single-pass-max-tokens 150000
 
 # 3. Stage 2: Run the cog-audit Skill in Antigravity or Claude Code to produce delta.json
 
@@ -173,11 +186,14 @@ cog-audit/
 │       ├── 001-core-pipeline-and-schemas.md
 │       ├── 002-cognitive-audit-skill.md
 │       ├── 003-offline-html-viewer-ux.md
-│       └── 004-distribution-binaries-and-install.md
+│       ├── 004-distribution-binaries-and-install.md
+│       └── 005-scale-map-reduce-and-zero-binary-edition.md
 ├── docs/
-│   └── adr/                  # Architectural Decision Records (ADR-001 through ADR-009)
+│   └── adr/                  # Architectural Decision Records (ADR-001 through ADR-012)
 │       └── README.md
-├── SKILL.md                  # Portable Stage 2 Skill (implemented per Spec 002 / 004)
+├── SKILL.md                  # Lean Stage 2 entry point (Progressive Disclosure, v0.1.4)
+├── references/
+│   └── cognitive-rules.md    # On-demand 6-point checklist, Schema D & Map-Reduce protocol
 ├── scripts/                  # Release builder & thin verified bootstrappers (outside src/)
 ├── src/                      # Bun/TypeScript CLI & pipeline modules (<= 500L each, zero network)
 ├── ui/                       # Modular offline viewer assets bundled into cog-audit.html
@@ -190,8 +206,8 @@ cog-audit/
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — End-to-end topology, module boundaries, security/ZDR model, and benchmark protocol.
 - **[AGENTS.md](AGENTS.md)** — Mandatory rules and workflow for agents contributing to `cog-audit`.
-- **[.agents/spec/README.md](.agents/spec/README.md)** — Sequential index of formal engineering specifications (`001`–`004`).
-- **[docs/adr/README.md](docs/adr/README.md)** — Index of all Architectural Decision Records (`ADR-001`–`ADR-009`).
+- **[.agents/spec/README.md](.agents/spec/README.md)** — Sequential index of formal engineering specifications (`001`–`005`).
+- **[docs/adr/README.md](docs/adr/README.md)** — Index of all Architectural Decision Records (`ADR-001`–`ADR-012`).
 - **[llms.txt](llms.txt)** — Machine-readable release matrix and install protocol for AI agents.
 
 ---
@@ -205,5 +221,6 @@ cog-audit/
 
 ## Roadmap (Post-v0.1 / Future Releases)
 
-- **Zero-Binary / Pure-Cognitive Mode (Future):** Optional LLM-only execution profile using native IDE read/glob tools and Markdown report output for security-restricted environments where executing compiled third-party binaries is disallowed (trading deterministic token efficiency and offline Cytoscape HTML for zero binary footprint).
+- **Zero-Binary / Pure-Cognitive Edition (`cog-audit-zero-bin`, `v0.2.0`):** Text-only `< 600 KB` companion package using native IDE read/glob tools and OS-native HTML assembly over split `ui/*` templates with an amber `Pure-Cognitive · Self-Reported` grounding badge.
+- **SSOT Skill Consolidation (`v0.2.1`):** Pure refactoring consolidating canonical cognitive rules under `skills/shared/` with deterministic generation and an anti-drift test gate.
 - **Language-Agnostic Historical Reference Resolution (Future):** Replacing static EN/PT legacy-column regexes with structural table heuristics (e.g., `old -> new` column pairs) and optional Stage 2 contextual annotation of deterministic `broken_ref` candidates across any human language without silently deleting findings.

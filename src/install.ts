@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getCliVersion } from "./config.ts";
-import { getEmbeddedAsset, isCompiledBinary } from "./embedded_assets.ts";
+import { SKILL_TEXT_ASSETS, getEmbeddedAsset, isCompiledBinary } from "./embedded_assets.ts";
 
 /**
  * Offline self-installer with self-contained inner `.gitignore` isolation.
@@ -53,17 +53,36 @@ function resolvePackageRoot(): string {
   return path.resolve(thisDir, "..");
 }
 
-function loadSkillMarkdown(): string {
-  const embedded = getEmbeddedAsset("SKILL.md");
+function loadTextAsset(relPosixPath: string): string {
+  const embedded = getEmbeddedAsset(relPosixPath);
   if (embedded !== null) {
     return embedded.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   }
-  const diskPath = path.join(resolvePackageRoot(), "SKILL.md");
+  const diskPath = path.join(resolvePackageRoot(), ...relPosixPath.split("/"));
   try {
     return fs.readFileSync(diskPath, "utf8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   } catch (err) {
-    const detail = err instanceof Error ? err.message : "Unable to read SKILL.md.";
-    throw new Error(`Failed to load SKILL.md from '${diskPath}': ${detail}`);
+    const detail = err instanceof Error ? err.message : `Unable to read ${relPosixPath}.`;
+    throw new Error(`Failed to load ${relPosixPath} from '${diskPath}': ${detail}`);
+  }
+}
+
+function writeFileAtomically(destPath: string, content: string): void {
+  const dir = path.dirname(destPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(destPath);
+  const tempPath = path.join(dir, `.${base}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tempPath, content, "utf8");
+    fs.renameSync(tempPath, destPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+    } catch {
+      // Best-effort cleanup of staging file.
+    }
+    const detail = err instanceof Error ? err.message : "Write failed.";
+    throw new Error(`Failed to write '${destPath}': ${detail}`);
   }
 }
 
@@ -200,9 +219,10 @@ export function installExecutableAtomically(
 }
 
 /**
- * Installs `SKILL.md`, `VERSION`, optional inner `.gitignore`, and (when
- * executed from a compiled binary) `bin/cog-audit(.exe)` into target skill
- * directory(ies) without touching any target-repo ignore files.
+ * Installs `SKILL.md`, `references/cognitive-rules.md`, `VERSION`, optional
+ * inner `.gitignore`, and (when executed from a compiled binary)
+ * `bin/cog-audit(.exe)` into target skill directory(ies) without touching any
+ * target-repo ignore files.
  */
 export function installSkill(options: InstallOptions = {}): InstallResult {
   const scope: InstallScope = options.scope ?? "repo";
@@ -212,7 +232,10 @@ export function installSkill(options: InstallOptions = {}): InstallResult {
     options.noGitignore === true,
   );
   const targets = resolveTargetDirs(scope, ide, options.repoRoot);
-  const skillMarkdown = loadSkillMarkdown();
+  const loadedSkillAssets = SKILL_TEXT_ASSETS.map((relPath) => ({
+    relPath,
+    content: loadTextAsset(relPath),
+  }));
   const version = loadVersionString();
   const compiled = isCompiledBinary();
 
@@ -220,8 +243,13 @@ export function installSkill(options: InstallOptions = {}): InstallResult {
   let firstInstalledBin: string | undefined;
   for (const target of targets) {
     fs.mkdirSync(target.dir, { recursive: true });
-    fs.writeFileSync(path.join(target.dir, "SKILL.md"), skillMarkdown, "utf8");
-    fs.writeFileSync(path.join(target.dir, "VERSION"), `${version}\n`, "utf8");
+    for (const asset of loadedSkillAssets) {
+      writeFileAtomically(
+        path.join(target.dir, ...asset.relPath.split("/")),
+        asset.content,
+      );
+    }
+    writeFileAtomically(path.join(target.dir, "VERSION"), `${version}\n`);
 
     let binaryPath: string | null = null;
     let binaryLinkMode: BinaryLinkMode | undefined;

@@ -154,38 +154,43 @@ chmod +x "$BIN_PATH"
 
 # Snapshot existing inner .gitignore files unless caller explicitly overrides them.
 BACKUP_DIR="${TMP_DIR}/gi-backup"
+TARGET_DIRS=()
 BACKUP_LIST=()
-if [[ "$TRACK_SKILL" != "true" && "$NO_GITIGNORE" != "true" ]]; then
-  IDES=()
-  if [[ "$IDE" == "all" ]]; then IDES=("antigravity" "claude"); else IDES=("$IDE"); fi
-  if [[ "$SCOPE" == "global" ]]; then
-    for i in "${IDES[@]}"; do
-      if [[ "$i" == "antigravity" ]]; then
-        d="${HOME}/.gemini/antigravity/skills/cog-audit"
-      else
-        d="${HOME}/.claude/skills/cog-audit"
-      fi
-      [[ -f "${d}/.gitignore" ]] && BACKUP_LIST+=("${d}/.gitignore")
-    done
-  else
-    BASE_REPO="${TARGET_REPO:-$PWD}"
-    for i in "${IDES[@]}"; do
-      if [[ "$i" == "antigravity" ]]; then
-        d="${BASE_REPO}/.agents/skills/cog-audit"
-      else
-        d="${BASE_REPO}/.claude/skills/cog-audit"
-      fi
-      [[ -f "${d}/.gitignore" ]] && BACKUP_LIST+=("${d}/.gitignore")
-    done
-  fi
-  if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
-    mkdir -p "$BACKUP_DIR"
-    idx=0
-    for gi in "${BACKUP_LIST[@]}"; do
-      cp -p "$gi" "${BACKUP_DIR}/${idx}.gitignore"
-      idx=$((idx + 1))
-    done
-  fi
+IDES=()
+if [[ "$IDE" == "all" ]]; then IDES=("antigravity" "claude"); else IDES=("$IDE"); fi
+if [[ "$SCOPE" == "global" ]]; then
+  for i in "${IDES[@]}"; do
+    if [[ "$i" == "antigravity" ]]; then
+      d="${HOME}/.gemini/antigravity/skills/cog-audit"
+    else
+      d="${HOME}/.claude/skills/cog-audit"
+    fi
+    TARGET_DIRS+=("$d")
+    if [[ "$TRACK_SKILL" != "true" && "$NO_GITIGNORE" != "true" && -f "${d}/.gitignore" ]]; then
+      BACKUP_LIST+=("${d}/.gitignore")
+    fi
+  done
+else
+  BASE_REPO="${TARGET_REPO:-$PWD}"
+  for i in "${IDES[@]}"; do
+    if [[ "$i" == "antigravity" ]]; then
+      d="${BASE_REPO}/.agents/skills/cog-audit"
+    else
+      d="${BASE_REPO}/.claude/skills/cog-audit"
+    fi
+    TARGET_DIRS+=("$d")
+    if [[ "$TRACK_SKILL" != "true" && "$NO_GITIGNORE" != "true" && -f "${d}/.gitignore" ]]; then
+      BACKUP_LIST+=("${d}/.gitignore")
+    fi
+  done
+fi
+if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
+  mkdir -p "$BACKUP_DIR"
+  idx=0
+  for gi in "${BACKUP_LIST[@]}"; do
+    cp -p "$gi" "${BACKUP_DIR}/${idx}.gitignore"
+    idx=$((idx + 1))
+  done
 fi
 
 INSTALL_ARGS=("install" "--scope" "$SCOPE" "--ide" "$IDE")
@@ -206,3 +211,23 @@ if [[ ${#BACKUP_LIST[@]} -gt 0 ]]; then
     idx=$((idx + 1))
   done
 fi
+
+# Verify Progressive Disclosure reference rules were installed for v0.1.4+ releases.
+for d in "${TARGET_DIRS[@]}"; do
+  if [[ -f "${d}/VERSION" ]]; then
+    raw_ver="$(tr -d '[:space:]' < "${d}/VERSION")"
+    clean_ver="${raw_ver#v}"
+    clean_ver="${clean_ver%%-*}"
+    if [[ "$clean_ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+      maj="${BASH_REMATCH[1]}"
+      min="${BASH_REMATCH[2]}"
+      pat="${BASH_REMATCH[3]}"
+      if (( maj > 0 || (maj == 0 && (min > 1 || (min == 1 && pat >= 4))) )); then
+        if [[ ! -f "${d}/references/cognitive-rules.md" ]]; then
+          echo "Error: Expected '${d}/references/cognitive-rules.md' to be installed for cog-audit v${clean_ver}." >&2
+          exit 1
+        fi
+      fi
+    fi
+  fi
+done

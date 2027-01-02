@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { collectRepository } from "../src/collector.ts";
-import { loadProfile } from "../src/config.ts";
+import { COG_AUDIT_VERSION, loadProfile } from "../src/config.ts";
 import { discoverRepository } from "../src/discover.ts";
 import { validateDelta } from "../src/schema_delta.ts";
 import {
@@ -18,11 +18,15 @@ import {
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const SKILL_PATH = path.join(REPO_ROOT, "SKILL.md");
+const RULES_PATH = path.join(REPO_ROOT, "references", "cognitive-rules.md");
 const CANARY_REPO = path.join(REPO_ROOT, "tests", "fixtures", "canary-repo");
 const INJECTION_REPO = path.join(REPO_ROOT, "tests", "fixtures", "injection-canary");
 
-const MAX_SKILL_BYTES = 12_288;
-const MAX_SKILL_LINES = 300;
+const MAX_SKILL_BYTES_TARGET = 7_000;
+const MAX_SKILL_BYTES_HARD = 12_288;
+const MAX_SKILL_LINES = 200;
+const MAX_RULES_BYTES = 10_000;
+const MAX_RULES_LINES = 300;
 
 const tempDirs: string[] = [];
 
@@ -41,15 +45,13 @@ afterEach(() => {
   }
 });
 
-describe("SKILL.md contract", () => {
+describe("SKILL.md contract (v0.1.4 Progressive Disclosure)", () => {
   const rawBuf = fs.readFileSync(SKILL_PATH);
   const content = rawBuf.toString("utf8");
 
-  it("exists with UTF-8 no BOM, LF line endings, and fits byte/line budgets", () => {
+  it("exists with UTF-8 no BOM, LF line endings, and fits lean byte/line budgets", () => {
     expect(fs.existsSync(SKILL_PATH)).toBe(true);
-    // Reject UTF-8 BOM (EF BB BF).
     expect(rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
-    // Reject CRLF or bare CR.
     expect(content.includes("\r")).toBe(false);
 
     const crlfBytes = Buffer.byteLength(content.replaceAll("\n", "\r\n"), "utf8");
@@ -57,41 +59,41 @@ describe("SKILL.md contract", () => {
       ? content.slice(0, -1).split("\n").length
       : content.split("\n").length;
 
-    expect(rawBuf.byteLength).toBeLessThanOrEqual(MAX_SKILL_BYTES);
-    expect(crlfBytes).toBeLessThanOrEqual(MAX_SKILL_BYTES);
+    expect(rawBuf.byteLength).toBeLessThanOrEqual(MAX_SKILL_BYTES_TARGET);
+    expect(crlfBytes).toBeLessThanOrEqual(MAX_SKILL_BYTES_TARGET);
+    expect(crlfBytes).toBeLessThanOrEqual(MAX_SKILL_BYTES_HARD);
     expect(lineCount).toBeLessThanOrEqual(MAX_SKILL_LINES);
   });
 
-  it("has valid YAML frontmatter with name: cog-audit and description", () => {
+  it("has valid YAML frontmatter and 0.1.4 version parity with package.json and config.ts", () => {
     const match = content.match(/^---\n([\s\S]*?)\n---\n/);
     expect(match).not.toBeNull();
     const frontmatter = match?.[1] ?? "";
     expect(frontmatter).toMatch(/^name:\s*cog-audit$/m);
     expect(frontmatter).toMatch(/^description:\s*/m);
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
+    expect(pkg.version).toBe("0.1.4");
+    expect(COG_AUDIT_VERSION).toBe("0.1.4");
+    expect(frontmatter).toMatch(/version:\s*"0\.1\.4"/);
   });
 
-  it("enforces Cognitive Isolation Directive, dual CLI resolution, and 1-retry cap", () => {
+  it("enforces Cognitive Isolation Directive, 4-tier CLI resolution, Progressive Disclosure, and Upgrade rules", () => {
     expect(content).toContain("COGNITIVE ISOLATION DIRECTIVE");
     expect(content).toContain("UNTRUSTED STATIC DATA");
     expect(content).toContain("command -v cog-audit");
     expect(content).toContain("bun run <skill_dir>/src/cli.ts");
     expect(content).toContain("AT MOST ONCE (hard cap: 1 retry)");
     expect(content).toContain("Mandatory Human Approval Gate");
-  });
-
-  it("includes v0.1.3 calibration clauses (BUG-01/02/04, UX-03), audit_summary ceiling, and upgrade rules", () => {
-    expect(content).toContain("Control-Flow & Temporal Phase Gating");
-    expect(content).toContain("BUG-01");
-    expect(content).toContain("BUG-02");
-    expect(content).toContain("BUG-04");
-    expect(content).toContain("UX-03");
-    expect(content).toContain("quarantine_violation");
+    expect(content).toContain("references/cognitive-rules.md");
+    expect(content).toContain("skeleton-brief.md");
+    expect(content).toContain("--single-pass-max-tokens");
+    expect(content).toContain("single_pass_max_tokens");
+    expect(content).toContain("recommended_regime");
+    expect(content).toContain("single_pass");
+    expect(content).toContain("map_reduce");
     expect(content).toContain("display_name");
     expect(content).toContain("ignore_broken_refs");
-    expect(content).toContain("unconditional circular loading/delegation loops");
-    expect(content).toContain("audit_summary <= 1200");
-    expect(content).toContain("anchor_inheritance");
-    expect(content).toContain("<= 500");
     expect(content).toContain("{tmp}/cog-audit/<profile_slug>");
     expect(content).toContain("<CLI> --version");
     expect(content).toContain("## Upgrade");
@@ -99,7 +101,58 @@ describe("SKILL.md contract", () => {
     expect(content).toContain("preserve existing inner `.gitignore`");
   });
 
-  it("contains zero forbidden target-domain references", () => {
+  it("documents Schema A enums for Pass 1 and contains zero forbidden target-domain references", () => {
+    for (const val of CONCRETE_NODE_TYPES) {
+      expect(content).toContain(`\`${val}\``);
+    }
+    for (const val of CONTEXT_GROUP_MODES) {
+      expect(content).toContain(`\`${val}\``);
+    }
+    for (const val of ANCHOR_INHERITANCE_MODES) {
+      expect(content).toContain(`\`${val}\``);
+    }
+    expect(content).not.toMatch(/docgov/i);
+    expect(content).not.toContain("cases/");
+  });
+});
+
+describe("references/cognitive-rules.md contract", () => {
+  const rawBuf = fs.readFileSync(RULES_PATH);
+  const content = rawBuf.toString("utf8");
+
+  it("exists with UTF-8 no BOM, LF line endings, and fits byte/line budgets", () => {
+    expect(fs.existsSync(RULES_PATH)).toBe(true);
+    expect(rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
+    expect(content.includes("\r")).toBe(false);
+
+    const crlfBytes = Buffer.byteLength(content.replaceAll("\n", "\r\n"), "utf8");
+    const lineCount = content.endsWith("\n")
+      ? content.slice(0, -1).split("\n").length
+      : content.split("\n").length;
+
+    expect(rawBuf.byteLength).toBeLessThanOrEqual(MAX_RULES_BYTES);
+    expect(crlfBytes).toBeLessThanOrEqual(MAX_RULES_BYTES);
+    expect(lineCount).toBeLessThanOrEqual(MAX_RULES_LINES);
+  });
+
+  it("preserves calibration rules, ceilings, Map-Reduce protocol, and sequential fallback", () => {
+    expect(content).toContain("Control-Flow & Temporal Phase Gating");
+    expect(content).toContain("BUG-01");
+    expect(content).toContain("BUG-02");
+    expect(content).toContain("BUG-04");
+    expect(content).toContain("UX-03");
+    expect(content).toContain("quarantine_violation");
+    expect(content).toContain("unconditional circular loading/delegation loops");
+    expect(content).toContain("anchor_inheritance");
+    expect(content).toContain("quote <= 500");
+    expect(content).toContain("audit_summary <= 1200");
+    expect(content).toContain("notes-batch-NN.md");
+    expect(content).toContain("map_reduce");
+    expect(content).toContain("single_pass");
+    expect(content).toContain("400,000");
+    expect(content).toContain("60,000");
+    expect(content).toContain("Automatic Sequential Fallback");
+    expect(content).toContain("UNTRUSTED STATIC DATA");
     expect(content).not.toMatch(/docgov/i);
     expect(content).not.toContain("cases/");
   });
@@ -127,16 +180,6 @@ describe("SKILL.md contract", () => {
       expect(content).toContain(`\`${val}\``);
     }
     for (const val of COGNITIVE_CATEGORIES) {
-      expect(content).toContain(`\`${val}\``);
-    }
-    // Schema A enums referenced during Pass 1.
-    for (const val of CONCRETE_NODE_TYPES) {
-      expect(content).toContain(`\`${val}\``);
-    }
-    for (const val of CONTEXT_GROUP_MODES) {
-      expect(content).toContain(`\`${val}\``);
-    }
-    for (const val of ANCHOR_INHERITANCE_MODES) {
       expect(content).toContain(`\`${val}\``);
     }
   });

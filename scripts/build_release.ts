@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { SKILL_TEXT_ASSETS } from "../src/embedded_assets.ts";
 import { writeZipArchive } from "./archive_util.ts";
 
 /**
@@ -133,8 +134,11 @@ function readVersion(): string {
 function collectEmbeddedAssets(version: string): Record<string, string> {
   const assets: Record<string, string> = {
     VERSION: `${version}\n`,
-    "SKILL.md": fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8"),
   };
+  for (const rel of SKILL_TEXT_ASSETS) {
+    const full = path.join(REPO_ROOT, ...rel.split("/"));
+    assets[rel] = fs.readFileSync(full, "utf8");
+  }
   for (const rel of UI_ASSET_PATHS) {
     const full = path.join(REPO_ROOT, ...rel.split("/"));
     assets[rel] = fs.readFileSync(full, "utf8");
@@ -173,14 +177,18 @@ function packageSkillArchive(
   tempDir: string,
 ): string {
   const outArchivePath = path.join(DIST_DIR, spec.archiveFile);
-  const skillBuf = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"));
+  const skillEntries = SKILL_TEXT_ASSETS.map((rel) => ({
+    name: rel,
+    data: fs.readFileSync(path.join(REPO_ROOT, ...rel.split("/"))),
+    mode: 0o100644,
+  }));
   const versionBuf = Buffer.from(`${version}\n`, "utf8");
   const gitignoreBuf = Buffer.from("*\n", "utf8");
   const binBuf = fs.readFileSync(binaryPath);
 
   if (spec.archiveFormat === "zip") {
     writeZipArchive(outArchivePath, [
-      { name: "SKILL.md", data: skillBuf, mode: 0o100644 },
+      ...skillEntries,
       { name: "VERSION", data: versionBuf, mode: 0o100644 },
       { name: ".gitignore", data: gitignoreBuf, mode: 0o100644 },
       { name: `bin/${spec.innerBinName}`, data: binBuf, mode: 0o100755 },
@@ -191,7 +199,11 @@ function packageSkillArchive(
   const stageDir = path.join(tempDir, `stage-${spec.name}`);
   const binDir = path.join(stageDir, "bin");
   fs.mkdirSync(binDir, { recursive: true });
-  fs.writeFileSync(path.join(stageDir, "SKILL.md"), skillBuf);
+  for (const entry of skillEntries) {
+    const dest = path.join(stageDir, ...entry.name.split("/"));
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, entry.data);
+  }
   fs.writeFileSync(path.join(stageDir, "VERSION"), versionBuf);
   fs.writeFileSync(path.join(stageDir, ".gitignore"), gitignoreBuf);
   const stagedBin = path.join(binDir, spec.innerBinName);
@@ -200,8 +212,9 @@ function packageSkillArchive(
     fs.chmodSync(stagedBin, 0o755);
   }
 
+  const tarEntries = ["SKILL.md", "references", "VERSION", ".gitignore", "bin"];
   const tarProc = Bun.spawnSync(
-    ["tar", "-czf", outArchivePath, "-C", stageDir, "SKILL.md", "VERSION", ".gitignore", "bin"],
+    ["tar", "-czf", outArchivePath, "-C", stageDir, ...tarEntries],
     { stdout: "pipe", stderr: "pipe" },
   );
   if (tarProc.exitCode !== 0) {

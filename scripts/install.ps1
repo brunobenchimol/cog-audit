@@ -149,6 +149,21 @@ try {
       [System.IO.File]::WriteAllBytes($giPath, $origBytes)
     }
   }
+
+  # Verify Progressive Disclosure reference rules were installed for v0.1.4+ releases.
+  foreach ($dir in $targetDirs) {
+    $verPath = Join-Path $dir "VERSION"
+    if (Test-Path -LiteralPath $verPath -PathType Leaf) {
+      $rawVer = ([System.IO.File]::ReadAllText($verPath)).Trim() -replace "^v", "" -replace "-.*$", ""
+      $parsedVer = $null
+      if ([Version]::TryParse($rawVer, [ref]$parsedVer) -and $parsedVer -ge [Version]"0.1.4") {
+        $refPath = Join-Path $dir "references\cognitive-rules.md"
+        if (-not (Test-Path -LiteralPath $refPath -PathType Leaf)) {
+          throw "Expected '$refPath' to be installed for cog-audit v$rawVer."
+        }
+      }
+    }
+  }
 } finally {
   if (Test-Path $tempDir) {
     Remove-Item -Path $tempDir -Recurse -Force

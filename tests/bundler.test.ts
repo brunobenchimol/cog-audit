@@ -8,6 +8,7 @@ import {
   verifyBundledHtml,
 } from "../src/bundler.ts";
 import { collectRepository } from "../src/collector.ts";
+import { COG_AUDIT_VERSION } from "../src/config.ts";
 import { extractPayloadFromHtml } from "../src/diff.ts";
 
 const tempDirs: string[] = [];
@@ -431,7 +432,7 @@ describe("bundler (Stage 3c)", () => {
       "copySingleFinding", "formatSingleFindingMarkdown", "Include low/medium deterministic",
       "budget-fallback-banner", "btn-toggle-summary", "Show full summary", "Cognitive High+",
       "data-quick-focus=", "mkPill(\"deterministic\", \"Deterministic\")", "Click any finding card to zoom graph",
-      "<meta name=\"generator\" content=\"cog-audit v0.1.3\">",
+      `<meta name="generator" content="cog-audit v${COG_AUDIT_VERSION}">`,
       "Involves read-only synced spec(s) \u2014 verify upstream source of truth before editing referencing instruction files or regenerating specs.",
       "- **Auditor:** cog-audit ",
       "data-diff-version-notice",

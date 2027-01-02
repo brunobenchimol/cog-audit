@@ -15,7 +15,7 @@ export { DEFAULT_SINGLE_PASS_MAX_TOKENS, MIN_SINGLE_PASS_MAX_TOKENS };
 
 export type ExecutionRegime = "single_pass" | "map_reduce";
 
-export const COG_AUDIT_VERSION = "0.1.3";
+export const COG_AUDIT_VERSION = "0.1.4";
 export const DEFAULT_PROFILE_FILENAME = ".cog-audit.json";
 export const DEFAULT_REPORT_LANG = "en-US";
 

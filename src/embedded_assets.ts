@@ -3,6 +3,11 @@
  * Defaults to null in source-checkout dev mode so disk reads stay authoritative.
  */
 
+export const SKILL_TEXT_ASSETS: readonly string[] = [
+  "SKILL.md",
+  "references/cognitive-rules.md",
+];
+
 let embeddedAssets: Map<string, string> | null = null;
 let compiledBinaryMode = false;
 

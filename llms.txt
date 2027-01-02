@@ -20,7 +20,7 @@ Offline cognitive auditor for Markdown AI agent repos. Zero network in CLI/UI; d
 - Win: `& .\install.ps1 -Scope repo -Ide antigravity` (or `claude`)
 - POSIX/WSL: `bash install.sh --scope repo --ide antigravity` (or `claude`)
 - Manual: verify SHA-256 of binary against `SHA256SUMS.txt`, run `<bin> install --scope repo|global --ide antigravity|claude [--track-skill|--no-gitignore]`.
-- Upgrade: compare `VERSION` vs latest, confirm, verify `SHA256SUMS.txt`, atomically replace `SKILL.md` + `VERSION` + `bin/`, preserving inner `.gitignore`.
+- Upgrade: compare `VERSION` vs latest, confirm, verify `SHA256SUMS.txt`, atomically replace `SKILL.md` + `references/cognitive-rules.md` + `VERSION` + `bin/`, preserving inner `.gitignore`.
 
 ## Paths & Inner `.gitignore`
 - Repo: `.agents/skills/cog-audit` (Antigravity), `.claude/skills/cog-audit` (Claude Code)

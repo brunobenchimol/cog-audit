@@ -9,6 +9,7 @@ import { collectRepository } from "../src/collector.ts";
 import { COG_AUDIT_VERSION, getCliVersion, toPosixRelative } from "../src/config.ts";
 import { discoverRepository } from "../src/discover.ts";
 import {
+  SKILL_TEXT_ASSETS,
   getEmbeddedAsset,
   isCompiledBinary,
   normalizeAssetKey,
@@ -94,6 +95,8 @@ describe("install inner .gitignore isolation", () => {
     expect(fs.readFileSync(path.join(agDir, ".gitignore"), "utf8")).toBe("*\n");
     expect(fs.readFileSync(path.join(ccDir, ".gitignore"), "utf8")).toBe("*\n");
     expect(fs.existsSync(path.join(agDir, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(agDir, "references", "cognitive-rules.md"))).toBe(true);
+    expect(fs.existsSync(path.join(ccDir, "references", "cognitive-rules.md"))).toBe(true);
     expect(fs.readFileSync(path.join(agDir, "VERSION"), "utf8").trim()).toBe(COG_AUDIT_VERSION);
     expect(fs.existsSync(path.join(agDir, "bin"))).toBe(false);
 
@@ -118,6 +121,7 @@ describe("install inner .gitignore isolation", () => {
     const statusLines = gitStatus(repo).split("\n").filter(Boolean);
     expect(statusLines).toContain("?? .agents/skills/cog-audit/.gitignore");
     expect(statusLines).toContain("?? .agents/skills/cog-audit/SKILL.md");
+    expect(statusLines).toContain("?? .agents/skills/cog-audit/references/cognitive-rules.md");
     expect(statusLines).toContain("?? .agents/skills/cog-audit/VERSION");
     expect(statusLines.some((l) => l.includes("/bin/"))).toBe(false);
     expect(fs.readFileSync(path.join(repo, ".gitignore"), "utf8")).toBe(rootIgnoreBefore);
@@ -185,11 +189,47 @@ describe("install inner .gitignore isolation", () => {
     expect(noGi.installed_dirs[0]?.gitignore_status).toBe("skipped");
     expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\n");
 
-    // Custom .gitignore content is also preserved on upgrade without flags.
+    // Custom .gitignore content is also preserved on upgrade without flags while rules update.
     fs.writeFileSync(giPath, "bin/\ncustom.local\n", "utf8");
+    const refPath = path.join(repo, ".agents", "skills", "cog-audit", "references", "cognitive-rules.md");
+    fs.writeFileSync(refPath, "# Outdated rules\n", "utf8");
     const upgradeCustom = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
     expect(upgradeCustom.installed_dirs[0]?.gitignore_status).toBe("preserved");
     expect(fs.readFileSync(giPath, "utf8")).toBe("bin/\ncustom.local\n");
+    expect(fs.readFileSync(refPath, "utf8")).toContain("BUG-01");
+  });
+
+  test("embedded memory-only install writes and upgrades references/cognitive-rules.md", () => {
+    const repo = makeTempDir("cog-audit-emb-inst-");
+    expect(SKILL_TEXT_ASSETS).toContain("references/cognitive-rules.md");
+    setEmbeddedAssets(
+      {
+        VERSION: "0.1.4\n",
+        "SKILL.md": "# Embedded Skill\n",
+        "references/cognitive-rules.md": "# Embedded Cognitive Rules Sentinel\n",
+      },
+      { compiled: false },
+    );
+    installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
+    const skillDir = path.join(repo, ".agents", "skills", "cog-audit");
+    const refPath = path.join(skillDir, "references", "cognitive-rules.md");
+    const giPath = path.join(skillDir, ".gitignore");
+    expect(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8")).toBe("# Embedded Skill\n");
+    expect(fs.readFileSync(refPath, "utf8")).toBe("# Embedded Cognitive Rules Sentinel\n");
+
+    fs.writeFileSync(giPath, "custom-keep\n", "utf8");
+    setEmbeddedAssets(
+      {
+        VERSION: "0.1.4\n",
+        "SKILL.md": "# Embedded Skill v2\n",
+        "references/cognitive-rules.md": "# Embedded Cognitive Rules v2\n",
+      },
+      { compiled: false },
+    );
+    const upgraded = installSkill({ scope: "repo", repoRoot: repo, ide: "antigravity" });
+    expect(upgraded.installed_dirs[0]?.gitignore_status).toBe("preserved");
+    expect(fs.readFileSync(giPath, "utf8")).toBe("custom-keep\n");
+    expect(fs.readFileSync(refPath, "utf8")).toBe("# Embedded Cognitive Rules v2\n");
   });
 
   test("installExecutableAtomically hardlinks second destination on same filesystem", () => {
@@ -386,10 +426,11 @@ describe("Win32 path parity, zip archive, llms.txt & governance invariants", () 
     expect(llmsText).toContain("active IDE");
     expect(llmsText).toContain("raw.githubusercontent.com");
     expect(llmsText).toContain("preserving inner `.gitignore`");
+    expect(llmsText).toContain("references/cognitive-rules.md");
 
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const skillText = fs.readFileSync(path.join(REPO_ROOT, "SKILL.md"), "utf8");
-    expect(pkg.version).toBe("0.1.3");
+    expect(pkg.version).toBe("0.1.4");
     expect(COG_AUDIT_VERSION).toBe(pkg.version);
     expect(skillText).toMatch(new RegExp(`version:\\s*"${pkg.version.replace(/\./g, "\\.")}"`));
 

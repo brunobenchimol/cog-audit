@@ -198,7 +198,7 @@ describe("validateProfile (.cog-audit.json)", () => {
   });
 
   test("validates optional single_pass_max_tokens safe integer >= 1000", () => {
-    for (const valid of [undefined, 1000, 400_000] as const) {
+    for (const valid of [undefined, 1000, 1_000_000] as const) {
       const profile = validBaseProfile();
       if (valid === undefined) delete profile.single_pass_max_tokens;
       else profile.single_pass_max_tokens = valid;

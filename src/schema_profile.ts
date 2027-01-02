@@ -86,7 +86,7 @@ export interface ValidationDiagnostic {
   allowed_values?: string[];
 }
 
-export const DEFAULT_SINGLE_PASS_MAX_TOKENS = 400_000;
+export const DEFAULT_SINGLE_PASS_MAX_TOKENS = 1_000_000;
 export const MIN_SINGLE_PASS_MAX_TOKENS = 1_000;
 
 const DEFAULT_TARGET_BYTES = 32768;

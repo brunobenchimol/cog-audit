@@ -99,7 +99,7 @@ describe("skeleton-brief.md, token gate, and scale-canary fixture", () => {
     const textRes = runCli(["collect", "--repo", SCALE_CANARY_DIR, "--out", outDir]);
     expect(textRes.status).toBe(0);
     expect(textRes.stdout).toContain(`Brief: ${path.join(outDir, "skeleton-brief.md")}`);
-    expect(textRes.stdout).toContain("Regime: single_pass (max: 400000)");
+    expect(textRes.stdout).toContain("Regime: single_pass (max: 1000000)");
   });
 
   test("enforces single_pass_max_tokens precedence (CLI > profile > default) and rejects invalid values", () => {
@@ -109,10 +109,10 @@ describe("skeleton-brief.md, token gate, and scale-canary fixture", () => {
       fs.readFileSync(path.join(SCALE_CANARY_DIR, ".cog-audit.json"), "utf8"),
     ) as Record<string, unknown>;
 
-    // 1. Default 400000 -> single_pass.
+    // 1. Default 1000000 -> single_pass.
     const defRes = collectRepository({ repoRoot: SCALE_CANARY_DIR, outDir });
     expect(defRes.skeleton.meta.total_estimated_tokens).toBeGreaterThan(1000);
-    expect(defRes.skeleton.meta.single_pass_max_tokens).toBe(400_000);
+    expect(defRes.skeleton.meta.single_pass_max_tokens).toBe(1_000_000);
     expect(defRes.skeleton.meta.recommended_regime).toBe("single_pass");
 
     // 2. Profile override (1000) -> map_reduce.

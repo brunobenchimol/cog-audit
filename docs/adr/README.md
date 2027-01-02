@@ -29,3 +29,4 @@ This directory records the architectural decisions governing **`cog-audit`**. Ea
 | [ADR-010](ADR-010-token-gated-map-reduce-and-progressive-disclosure.md) | Token-Gated Map-Reduce Scaling, Context Diet, and Progressive Disclosure | Accepted | 2026-12-31 |
 | [ADR-011](ADR-011-zero-binary-pure-cognitive-edition.md) | Zero-Binary Pure-Cognitive Edition (`cog-audit-zero-bin`) | Accepted | 2026-12-31 |
 | [ADR-012](ADR-012-release-sequencing-and-deferred-ssot-refactor.md) | Release Sequencing, Binary Footprint Audit, and Deferred SSOT Refactor | Accepted | 2026-12-31 |
+| [ADR-013](ADR-013-thin-orchestrator-subagents-and-execution-flows.md) | Thin Orchestrator Multi-Subagent Architecture and Execution Flows (Lens 5) | Accepted | 2027-01-01 | Delegate Pass 2A/2B to clean-window specialists, add `flows.json` (Schema E) + Lens 5 + `audit_scope`, contain `map_reduce` (`1,000,000` default), and reorder `v0.2.0`–`v0.3.1`. |

@@ -2,21 +2,22 @@
 
 - **Status:** Approved
 - **Date:** 2026-12-31
-- **Governing ADRs:** ADR-010, ADR-011, ADR-012
-- **Related Specs:** Spec 001 (`schema_version: 1` preserved), Spec 002, Spec 003, Spec 004
-- **Target Releases:** `v0.1.4` (Sections 2–4), `v0.2.0` (Section 5), `v0.2.1` (Section 6)
+- **Governing ADRs:** ADR-010, ADR-011, ADR-012 (amended by ADR-013)
+- **Related Specs:** Spec 001 (`schema_version: 1` preserved), Spec 002, Spec 003, Spec 004, Spec 006 (`v0.2.0` Execution Flows & Thin-Orchestrator Multi-Subagent Architecture)
+- **Target Releases:** `v0.1.4` [Shipped] (Sections 2–4), `v0.3.0` [Planned — formerly `v0.2.0`] (Section 5), `v0.3.1` [Planned — formerly `v0.2.1`] (Section 6)
 
 ---
 
 ## 1. Purpose & Release Boundary Matrix
 
-This specification defines the contracts for scaling `cog-audit` beyond single-window context compaction, delivering a zero-executable companion edition (`cog-audit-zero-bin`) with identical 4-lens offline HTML visualization, and consolidating skill sources under a Single Source of Truth (SSOT) without mixing feature delivery and structural refactoring.
+This specification defines the contracts for scaling `cog-audit` beyond single-window context compaction, delivering a zero-executable companion edition (`cog-audit-zero-bin`) with identical 5-lens offline HTML visualization (inheriting Lens 5 shipped in `v0.2.0` / [Spec 006](006-execution-flows-and-multi-subagent-orchestration.md)), and consolidating skill sources under a Single Source of Truth (SSOT) without mixing feature delivery and structural refactoring.
 
 | Release | Sections in Scope | Explicitly Out of Scope |
 | :--- | :--- | :--- |
-| **`v0.1.4`** | §2 (Stage 1 Context Diet & Token Gate), §3 (Progressive Disclosure & Map-Reduce), §4 (`scale-canary` & Binary Footprint Audit) | Zero-Binary edition (`§5`), SSOT skill compiler (`§6`), language-agnostic legacy-table inference |
-| **`v0.2.0`** | §5 (`cog-audit-zero-bin`, Split Viewer Templates, `Pure-Cognitive · Self-Reported` UI, Edition Choice Gate, Cross-Edition Tests) | SSOT skill compiler (`§6`) |
-| **`v0.2.1`** | §6 (Pure SSOT Refactor: `skills/shared/` + `scripts/build_skills.ts` + Anti-Drift Test Gate) | Any new runtime feature, UI change, or schema change |
+| **`v0.1.4`** *(Shipped)* | §2 (Stage 1 Context Diet & Token Gate), §3 (Progressive Disclosure & Map-Reduce), §4 (`scale-canary` & Binary Footprint Audit) | Execution Flows (`Spec 006`), Zero-Binary edition (`§5`), SSOT skill compiler (`§6`), language-agnostic legacy-table inference |
+| **`v0.2.0`** *(Cross-ref — `ADR-013` / `Spec 006`)* | Governed by [Spec 006](006-execution-flows-and-multi-subagent-orchestration.md) (Thin Orchestrator + Multi-Subagent 2A/2B, `flows.json`, Flow Grounding, Lens 5, `audit_scope` modes, `map_reduce` containment) | Zero-Binary edition (`§5`), SSOT skill compiler (`§6`) |
+| **`v0.3.0`** *(formerly `v0.2.0`)* | §5 (`cog-audit-zero-bin`, Split Viewer Templates inheriting all 5 lenses, `Pure-Cognitive · Self-Reported` UI, Edition Choice Gate, Cross-Edition Tests) | SSOT skill compiler (`§6`) |
+| **`v0.3.1`** *(formerly `v0.2.1`)* | §6 (Pure SSOT Refactor: `skills/shared/` + `scripts/build_skills.ts` + Anti-Drift Test Gate) | Any new runtime feature, UI change, or schema change |
 
 All changes preserve `schema_version: 1` backwards compatibility with `v0.1.0`–`v0.1.3` HTML snapshots, strict `<= 500` lines per authored file, UTF-8 without BOM, LF endings, `en-US` core/UI copy, zero runtime dependencies, and zero network calls inside `src/` and `ui/`.
 
@@ -33,7 +34,7 @@ Stage 2 scale selection is strictly binary (`single_pass` vs. `map_reduce`) and 
 - **Resolution precedence (highest to lowest):**
   1. CLI `--single-pass-max-tokens`
   2. `.cog-audit.json` `single_pass_max_tokens`
-  3. Built-in default: **`400000`**
+  3. Built-in default: **`400000`** *(for `v0.1.4`; raised to `1000000` in `v0.2.0` per [ADR-013](../../docs/adr/ADR-013-thin-orchestrator-subagents-and-execution-flows.md) / [Spec 006](006-execution-flows-and-multi-subagent-orchestration.md))*
 - **Regime calculation:**
   - `recommended_regime = estimated_tokens <= single_pass_max_tokens ? "single_pass" : "map_reduce"`
 - **Metadata propagation (`skeleton.meta` and `BundlePayload.meta`, optional for legacy snapshots):**
@@ -124,7 +125,7 @@ Audit the `+52 MB` discrepancy observed between local WSL Windows builds (`~111 
 
 ---
 
-## 5. Zero-Binary Pure-Cognitive Edition (`cog-audit-zero-bin`, `v0.2.0`)
+## 5. Zero-Binary Pure-Cognitive Edition (`cog-audit-zero-bin`, `v0.3.0`)
 
 ### 5.1 Package Layout & Distribution
 
@@ -149,7 +150,8 @@ Publish a companion text-only release archive **`cog-audit-zero-bin.zip`** (and 
 
 ### 5.2 Split Static Viewer Templates (Zero UI Fork)
 
-- `scripts/build_release.ts` generates `viewer-template-head.html` and `viewer-template-tail.html` directly from the canonical `ui/*` files (`template.html`, `styles.css`, `styles_panels.css`, `vendor/cytoscape.min.js`, `layouts.js`, `tooltip.js`, `graph.js`, `inspector.js`, `panels.js`, `diff_engine.js`, `diff_export.js`).
+- `scripts/build_release.ts` generates `viewer-template-head.html` and `viewer-template-tail.html` directly from the canonical `ui/*` files (`template.html`, `styles.css`, `styles_panels.css`, `vendor/cytoscape.min.js`, `layouts.js`, `tooltip.js`, `graph.js`, `flows.js`, `inspector.js`, `panels.js`, `diff_engine.js`, `diff_export.js`).
+- Per [ADR-013](../../docs/adr/ADR-013-thin-orchestrator-subagents-and-execution-flows.md) / [Spec 006](006-execution-flows-and-multi-subagent-orchestration.md), `viewer-template-{head,tail}.html` will include `ui/flows.js` (all 5 lenses) shipped in `v0.2.0`, so `cog-audit-zero-bin` launches with full 5-lens parity on day one.
 - The split occurs strictly at the `__COG_AUDIT_DATA__` placeholder inside `<script id="cog-audit-data" type="application/json">`, with `<meta name="generator" content="cog-audit-zero-bin vX.Y.Z">` pre-populated in `viewer-template-head.html` and a generic fallback `<title>cog-audit</title>` dynamically upgraded in the browser by `ui/panels.js` (`document.title = "cog-audit — " + displayRepoName`).
 
 ### 5.3 Immediate Single-File HTML Assembly (Native OS One-Liner)
@@ -183,9 +185,9 @@ Publish a companion text-only release archive **`cog-audit-zero-bin.zip`** (and 
 
 ---
 
-## 6. Deferred Pure SSOT Refactor (`v0.2.1`)
+## 6. Deferred Pure SSOT Refactor (`v0.3.1`)
 
-Executed **strictly after** `v0.2.0` passes all unit, fixture, and cross-edition tests, with **zero new features or behavioral changes**:
+Executed **strictly after** `v0.3.0` passes all unit, fixture, and cross-edition tests, with **zero new features or behavioral changes**:
 
 ```text
 skills/
@@ -204,19 +206,19 @@ skills/
 
 ## 7. Acceptance Criteria by Release
 
-### `v0.1.4`
+### `v0.1.4` *(Shipped)*
 - [ ] `collect` supports `--single-pass-max-tokens <int>` (default `400000`, profile override, CLI override) and emits `skeleton-brief.md` without `structural_edges` JSON arrays.
 - [ ] `ignore_broken_refs` `dir/**` matches both `dir` and `dir/...`.
 - [ ] `SKILL.md` (`<= 7 KB` target, `<= 12,288 B` cap) + `references/cognitive-rules.md` packaged in binaries, archives, `cog-audit install`, and bootstrappers (`install.ps1`/`install.sh`).
 - [ ] `tests/fixtures/scale-canary/` added and passing automated `single_pass` / `map_reduce` regime tests.
 - [ ] `.github/workflows/release.yml` left untouched (CI freeze); `scripts/build_release.ts` binary footprint audit completed without UPX, measured target sizes documented in `README.md`, `tsc --noEmit` & `bun test` 100% green, and both compiled binaries pass out-of-tree smoke tests.
 
-### `v0.2.0`
-- [ ] `scripts/build_release.ts` emits `viewer-template-head.html` + `viewer-template-tail.html` and packages `cog-audit-zero-bin.{zip,tar.gz}` (`< 600 KB`, zero executables, SHA-256 listed).
+### `v0.3.0` *(Planned — formerly `v0.2.0`)*
+- [ ] `scripts/build_release.ts` emits `viewer-template-head.html` + `viewer-template-tail.html` (including `ui/flows.js` / all 5 lenses from `v0.2.0`) and packages `cog-audit-zero-bin.{zip,tar.gz}` (`< 600 KB`, zero executables, SHA-256 listed).
 - [ ] Native OS one-liner assembly tested on both Linux/WSL (`sed` + `cat`) and Windows PowerShell, producing valid single-file `cog-audit.html` opening cleanly with dynamic `document.title` and `Pure-Cognitive · Self-Reported` badge.
 - [ ] Cross-edition `Compare HTML...` verified between Engine HTML and Zero-Binary HTML across shared fixtures.
 - [ ] `llms.txt` (`<= 2,048 B`) and `README.md` enforce mandatory edition choice gate.
 
-### `v0.2.1`
+### `v0.3.1` *(Planned — formerly `v0.2.1`)*
 - [ ] Zero new features; `skills/shared/` + `scripts/build_skills.ts` + `tests/ssot_parity.test.ts` implemented.
-- [ ] Full `v0.2.0` test & fixture matrix passes 100% unchanged across both editions.
+- [ ] Full `v0.3.0` test & fixture matrix passes 100% unchanged across both editions.

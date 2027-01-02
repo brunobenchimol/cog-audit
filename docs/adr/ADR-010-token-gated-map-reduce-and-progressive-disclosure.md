@@ -79,3 +79,11 @@ Adopt the standard Agent Skills progressive disclosure structure to keep entry-p
 ### Alternatives Considered
 - **Three-tier scaling (Small / Medium / Large by chunk count):** Rejected. Chunk count is a weak proxy for context pressure, and maintaining a middle tier adds branching complexity without eliminating compaction risk.
 - **Compressing all Map-Reduce instructions inside a single `SKILL.md`:** Rejected. Squeezing multi-agent orchestration into the remaining ~1 KB of `SKILL.md` would compromise prompt clarity and re-introduce the budget crunch on every future calibration fix.
+
+---
+
+## Field Telemetry Addendum (2027-01-01 — Amended by ADR-013)
+
+- `v0.1.4` field validation confirmed that `single_pass` paired with `skeleton-brief.md` (`-92%` bytes) and Progressive Disclosure eliminated window compaction on real ~116k-token corpora with `0` retries.
+- Conversely, `map_reduce` consumed ~2× more tokens while missing cross-batch contradictions and inflating noise.
+- Accordingly, [ADR-013](ADR-013-thin-orchestrator-subagents-and-execution-flows.md) / Spec 006 (`v0.2.0`) raises `DEFAULT_SINGLE_PASS_MAX_TOKENS` to `1,000,000`, demotes `map_reduce` to **Experimental / Explicit Opt-In Only**, and evolves `single_pass` execution into the **Thin Orchestrator + Clean-Window Specialist Subagents (2A + 2B)** model.
